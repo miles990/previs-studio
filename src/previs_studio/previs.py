@@ -445,6 +445,8 @@ def iter_previs_frames(project: dict[str, Any], *, hud: bool | None = None) -> I
 def _keyframe_times(shot: dict[str, Any]) -> list[float]:
     duration = float(shot["duration"])
     times = {0.0, max(0.0, duration - 1e-3)}
+    if "story" in shot:
+        times.add(duration*.68)
     for beat in shot.get("beats") or []:
         times.add(min(duration, float(beat["t"])))
     return sorted(times)
@@ -455,9 +457,15 @@ def render_previs(
     out_dir: str | Path | None = None,
     *,
     hud: bool | None = None,
+    clean: bool = False,
 ) -> dict[str, Any]:
     project_path = Path(project_path)
     project = load_project(project_path)
+    if clean:
+        hud=False
+        for shot in project["shots"]:
+            if "story" in shot:
+                shot["story"]["subtitles"]=False
     output = Path(out_dir) if out_dir else default_output_dir(project_path)
     output.mkdir(parents=True, exist_ok=True)
     key_dir = contained_path(output, "keyframes")

@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
-import threading
+from .production import routes, take_path
 import time
 import uuid
 
@@ -122,9 +122,19 @@ def describe(folder,detail=True):
               movie=movie+f"?v={updated}" if ready else "",editor=base,url=url,
               cover=cover(shots[len(shots)//2]),duration=sum(s["duration"] for s in shots))
     if detail:
+        take=take_path(folder,project)
+        post_path=out/"post.mp4"
+        current_post=post_path.is_file() and post_path.stat().st_mtime_ns>=updated
+        fps=project["output"]["fps"]
+        data.update(fps=fps,previs=data["movie"] if meta["kind"]!="video" and ready else None,
+                    take=f"/api/films/{key}/take?v={updated}" if take else None,
+                    post=base+f"media/post.mp4?v={post_path.stat().st_mtime_ns}" if current_post else None)
+        if meta.get("aligned_to") and take and meta["aligned_to"]!=project_render_fingerprint(project):
+            data["warning"]="預演已變更，請重新核對製作版本與時間點。"
+        lengths={s["id"]:s["frames"]/fps for s in read(out/"post_report.json").get("shots",[])} if current_post else {}
         data["prompt"]=project["project"].get("description","")
         data["shots"]=[dict(id=s["id"],title=s.get("title",s["id"]),duration=s["duration"],
-                   cover=cover(s),**{k:s.get("story",{}).get(k) for k in ("caption","mood","zoom","action")}) for s in shots]
+                   postDuration=lengths.get(s["id"],s["duration"]),cover=cover(s),**{k:s.get("story",{}).get(k) for k in ("caption","mood","zoom","action")}) for s in shots]
     return data
 
 
@@ -300,4 +310,5 @@ def create_library(root):
                 publish(dest,project,meta,body.get("render"),update)
             return key
         return enqueue(work)
+    routes(app,folder,editor,publish,read)
     return app

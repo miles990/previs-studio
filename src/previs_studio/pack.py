@@ -164,9 +164,9 @@ def build_production_pack(
     previs_report = _ensure_previs(project_path, project, output)
 
     clean = output
-    if project["output"].get("director_hud", True):
+    if project["output"].get("director_hud", True) or any("story" in s for s in project["shots"]):
         clean = contained_path(output, "clean")
-        previs_report = render_previs(project_path, clean, hud=False)
+        previs_report = render_previs(project_path, clean, clean=True)
 
     pack_dir = contained_path(output, "pack")
     key_dir = contained_path(output, "pack", "keyframes")
@@ -232,6 +232,7 @@ def build_production_pack(
         "keyframes": ["keyframes/" + Path(x).name for x in copied_keys],
         "references": ["references/" + Path(x).name for x in references],
         "costs": costs,
+        "reference_subtitles": False,
         "vendor_lock_in": False,
         "paid_api_calls": 0,
     }

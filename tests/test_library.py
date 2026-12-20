@@ -47,3 +47,26 @@ def test_photo_does_not_reuse_gallery(tmp_path):
     image=Image.open(io.BytesIO(client.get(result["cover"]).content))
     assert np.asarray(image)[:,:,0].mean()>200
     assert (tmp_path/result["id"]/"photo").read_bytes()==src.getvalue()
+
+
+def test_external_take_and_clean_still(tmp_path):
+    from previs_studio.production import clean_frame
+    from previs_studio import load_project
+    client=TestClient(create_library(tmp_path))
+    row=finish(client,client.post("/api/create",data=dict(prompt="月球狐狸",engine="rules",duration=5)))
+    url="/api/films/"+row["id"]
+    project=load_project(tmp_path/row["id"]/"project.yaml")
+    assert client.get(url+"/still?frame=120").status_code==422
+    assert client.get(url+"/still?frame=28").content.startswith(b"\x89PNG")
+    pre=client.get(row["previs"]).content
+    assert client.post(url+"/take",files={"file":("bad.mp4",b"invalid")}).status_code==422
+    path=tmp_path/row["id"]/"output"
+    clip=(path/"shots/S01.mp4").read_bytes()
+    assert client.post(url+"/take",files={"file":("short.mp4",clip)}).status_code==422
+    assert client.post(url+"/take",files={"file":("take.mp4",pre)}).is_success
+    current=client.get(url).json()
+    assert client.get(current["take"]).content==pre
+    assert client.post(url+"/pack").is_success
+    assert (path/"clean/previs.mp4").read_bytes()!=pre
+    assert client.get(row["previs"]).content==pre
+    assert clean_frame(project,28).size==(960,540)
