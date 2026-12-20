@@ -28,6 +28,7 @@ def render(project, shot, t):
         "celebrate": 0.035 * ease(u),
         "rest": 0.035 - 0.14 * ease(u),
     }[action]
+    push = {"push": .2*ease(u), "pull": .2*(1-ease(u)), "locked": 0}.get(s.get("camera"),push)
     rng = Random(61)
     sky, low, hill, dark = {
         "lonely": ((9, 13, 47), (126, 158, 215), (62, 85, 145), (18, 26, 68)),
@@ -282,7 +283,7 @@ def render(project, shot, t):
             )
     oval(x, 414, 108 - jump * 0.5, 12, dark)
     ox, oy = pt(x, 410 - jump)
-    z *= s.get("zoom", 1) * (0.95 + 0.05 * ease(u))
+    z *= s.get("zoom", 1) * (1 if s.get("camera")=="locked" else 0.95 + 0.05 * ease(u))
     coat = ImageColor.getrgb(s.get("color", "#FB773B"))
     shadow = tuple(int(v * 0.7) for v in coat)
     animal = hero in ("fox", "dog", "rabbit", "cat", "custom")

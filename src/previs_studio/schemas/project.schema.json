@@ -258,6 +258,7 @@
             "subtitles": {
               "type": "boolean"
             },
+            "camera": {"enum":["auto","push","pull","locked"]},
             "zoom": {
               "type": "number",
               "minimum": 0.6,
@@ -359,6 +360,7 @@
         "stage": {
           "type": "object", "additionalProperties": false,
           "properties": {
+            "array": {"type":"boolean"},
             "action": {"enum": ["walk", "look", "repair", "hold"]},
             "cut": {"enum": ["warm", "lonely", "tense"]},
             "focus": {"type":"number", "minimum":0, "maximum":1},
@@ -426,6 +428,7 @@
           "type": "string",
           "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },
+        "exclude": {"type":"array","maxItems":64,"items":{"$ref":"#/$defs/roi"}},
         "roi_end": {"$ref": "#/$defs/roi"},
         "track": {"type": "boolean"},
         "enabled": { "type": "boolean", "default": true }
@@ -468,7 +471,7 @@
           "then": {
             "properties": {
               "mode": { "type": "string", "enum": ["keyframed", "template"] },
-              "overlay": { "type": "string", "enum": ["glow", "ring", "crosshair"] },
+              "overlay": { "type": "string", "enum": ["glow", "ring", "crosshair","portal"] },
               "color": { "$ref": "#/$defs/hexColor" },
               "radius": { "type": "number", "exclusiveMinimum": 0 },
               "roi": { "$ref": "#/$defs/roi" },
@@ -487,7 +490,9 @@
               "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
               "mode": { "type": "string", "enum": ["hold", "pan_zoom"] },
               "zoom_to": { "type": "number", "exclusiveMinimum": 0 },
-              "overlay": { "type": "string", "enum": ["none", "particles", "glow"] }
+              "origins": {"type":"array","maxItems":64,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/norm"}}},
+              "color": {"$ref":"#/$defs/hexColor"},
+              "overlay": { "type": "string", "enum": ["none", "particles", "glow", "beams"] }
             }
           }
         }

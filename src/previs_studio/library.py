@@ -134,7 +134,7 @@ def describe(folder,detail=True):
         lengths={s["id"]:s["frames"]/fps for s in read(out/"post_report.json").get("shots",[])} if current_post else {}
         data["prompt"]=project["project"].get("description","")
         data["shots"]=[dict(id=s["id"],title=s.get("title",s["id"]),duration=s["duration"],
-                   postDuration=lengths.get(s["id"],s["duration"]),cover=cover(s),**{k:s.get("story",{}).get(k) for k in ("caption","mood","zoom","action")}) for s in shots]
+                   postDuration=lengths.get(s["id"],s["duration"]),cover=cover(s),**{k:s.get("story",{}).get(k) for k in ("caption","mood","zoom","action","camera")}) for s in shots]
     return data
 
 
@@ -210,6 +210,17 @@ def create_library(root):
             raise HTTPException(413,"草稿太長。")
         atomic((folder(film) if film else root)/".draft.json",text)
         return {"ok":True}
+
+    @app.post("/api/array")
+    def array_demo():
+        def work(update):
+            key=uuid.uuid4().hex
+            dest=root/key
+            dest.mkdir()
+            project=load_project(WEB_DIR.parent/"templates"/"array.yaml")
+            publish(dest,project,dict(kind="demo",engine="stage",voice=False,subtitles=False,warning=""),True,update)
+            return key
+        return enqueue(work)
 
     @app.get("/demo")
     def demo():
@@ -301,6 +312,10 @@ def create_library(root):
                 for shot,new in zip(project["shots"],body["shots"],strict=True):
                     if shot["id"]!=new["id"] or "story" not in shot:
                         raise ValueError("分鏡已變更，請重新載入。")
+                    if "duration" in new:
+                        shot["duration"]=new["duration"]
+                    if new.get("camera"):
+                        shot["story"]["camera"]=new["camera"]
                     shot["title"]=new["title"]
                     for k in ("caption","action","mood","zoom"):
                         shot["story"][k]=new[k]

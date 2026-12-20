@@ -54,7 +54,10 @@ def compose(project,shot,t):
         base=photo_stage(s["image"],w,h)
         # A rostrum camera on the original still with an eased push and pan.
         travel=(1-math.cos(math.pi*u))/2
-        if s["action"] in ("rest","search"):
+        camera=s.get("camera","auto")
+        if camera=="locked":
+            travel=.5
+        elif camera=="pull" or (camera=="auto" and s["action"] in ("rest","search")):
             travel=1-travel
         k=max(.75,s["zoom"])*(1+.14*travel)
         dx,dy=w*(1-1/k),h*(1-1/k)

@@ -184,6 +184,7 @@ async function library() {
   if(!data.projects.length) el(list,"small","第一部作品會自動出現在這裡。");
 }
 $("refresh").onclick=()=>library().catch(e=>notice(e.message));
+$("array").onclick=()=>run("array",{});
 async function run(path,body) {
   if (busy) return;
   busy=true;
@@ -201,10 +202,12 @@ async function run(path,body) {
       const info=await api("jobs/"+encodeURIComponent(job));
       if(info.state==="error") throw Error(info.message||"製作失敗，請重試。");
       if(info.state==="done"){
+        if(path==="create"){
         clearTimeout(timer);
         await pending;
         try{localStorage.removeItem(key);}catch{}
         await persist({}).catch(()=>{});
+        }
         leaving=true;
         location.assign("/?film="+encodeURIComponent(info.id||film));
         return;
@@ -241,20 +244,21 @@ async function review() {
   const path="films/"+encodeURIComponent(film);
   const item=await api(path);
   root.hidden=false;
-  el(root,"p",Math.round(item.duration)+" 秒　／　"+(item.kind==="video"?"匯入影片":item.engine==="local"?"本機 AI":"離線規則"),{className:"eyebrow"});
+  el(root,"p",Math.round(item.duration)+" 秒　／　"+(item.kind==="video"?"匯入影片":item.kind==="demo"?"動態預演":item.engine==="local"?"本機 AI":"離線規則"),{className:"eyebrow"});
   el(root,"h1",item.title);
   if(item.warning) el(root,"p",item.warning);
   const actions=el(root,"div",null,{className:"row"});
   if(item.movie && item.ready) {
     link(actions,"下載影片 ↓",item.movie,"btn primary").download="film.mp4";
-    el(root,"video",null,{controls:true,playsInline:true,src:item.movie,poster:item.cover||""});
-  } else if(item.cover) el(root,"img",null,{src:item.cover,alt:"作品封面",className:"poster"});
+
+  } else if(!item.take && item.cover) el(root,"img",null,{src:item.cover,alt:"作品封面",className:"poster"});
   if(item.kind==="video") {
     const editor=new URL(item.editor,location.href);
     editor.searchParams.set("repair","1");
     link(actions,"進入專業工作室修補 ↗",editor.href,"btn primary");
   } else link(actions,"專業工作室 ↗",item.editor);
   link(actions,"＋ 新作品","/");
+  window.conform(root,item);
   if(item.kind==="video" || item.kind==="demo") return;
   if(item.prompt) {
     const details=el(root,"details");
@@ -284,14 +288,16 @@ async function review() {
   const shots=item.shots.map((s,i)=>{
     const card=el(grid,"div",null,{className:"card"});
     if(s.cover) el(card,"img",null,{src:s.cover,alt:s.title});
-    el(card,"h3","第 "+(i+1)+" 鏡　·　"+s.duration+" 秒");
+    el(card,"h3","第 "+(i+1)+" 鏡");
     const field=name=>el(card,"label",name);
+    const length=el(field("秒數"),"input",null,{type:"number",min:1,max:120,step:1,value:s.duration});
+    const camera=select(field("運鏡"),"運鏡",{auto:"跟隨動作",locked:"固定",push:"推近",pull:"拉遠"},s.camera||"auto");
     const title=el(field("標題"),"input",null,{value:s.title});
     const caption=el(field("台詞"),"textarea",null,{rows:3,value:s.caption||""});
     const mood=select(field("氣氛"),"氣氛",{warm:"溫暖",lonely:"孤獨",tense:"緊張"},s.mood);
     const action=item.kind==="image"?null:select(field("動作"),"動作",{enter:"登場",search:"尋找",discover:"發現",celebrate:"歡慶",rest:"停留"},s.action);
     const zoom=el(field("遠近"),"input",null,{type:"range",min:.6,max:1.6,step:.05,value:s.zoom||1});
-    return ()=>({id:s.id,title:title.value.trim()||s.title,caption:caption.value.trim(),mood:mood.value||s.mood,action:action?.value||s.action,zoom:+zoom.value,duration:s.duration});
+    return ()=>({id:s.id,title:title.value.trim()||s.title,caption:caption.value.trim(),mood:mood.value||s.mood,action:action?.value||s.action,zoom:+zoom.value,duration:+length.value,camera:camera.value});
   });
   const controls=el(root,"div",null,{className:"row controls"});
   const voice=check(controls,"旁白",item.voice);
