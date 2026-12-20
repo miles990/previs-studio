@@ -1,0 +1,32 @@
+schema_version: "1.0"
+project:
+  id: array
+  title: Orbital Echo
+  description: A lone courier restores a silent relay on a salt flat at sunset.
+output: {width: 960, height: 540, fps: 24, director_hud: false}
+assets: {visor: "#86FDFF"}
+shots:
+  - id: S01
+    title: Salt flats
+    duration: 4
+    prompt: A small ivory robot carrying a probe walks toward a silent relay at dusk.
+    stage: {array: true, action: walk, lens: 36}
+    beats: [{t: 0, label: Approach}, {t: 3.8, label: Arrive}]
+  - id: S02
+    title: No signal
+    duration: 2
+    prompt: The robot glances at the red indicator below the dish.
+    stage: {array: true, action: look, lens: 54, focus: 0.67}
+    beats: [{t: 1, label: Scan}]
+  - id: S03
+    title: The connection
+    duration: 4
+    prompt: The courier raises a conductor, hesitates, touches the socket and lights the dish.
+    stage: {array: true, lens: 48, focus: 0.48, action: repair, pause: 0.5}
+    beats: [{t: 0, label: Lift}, {t: 2.3, label: Contact}, {t: 3.8, label: Release}]
+  - id: S04
+    title: Across the valley
+    duration: 5
+    prompt: The camera rises through a network of dishes as the courier’s signal propagates across the valley.
+    stage: {array: true, action: hold, lens: 32}
+    beats: [{t: 0, label: Reply}]

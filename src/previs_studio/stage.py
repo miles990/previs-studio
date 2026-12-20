@@ -16,6 +16,153 @@ def contact(shot):
     return d * 0.45 + min(d * 0.25, shot["stage"].get("pause", 0.5))
 
 
+def valley(im, proj, pitch, f, pulse, sky, low):
+    """Emit distant peaks, dry lake grid and depth-sorted dishes in camera order."""
+    h, w = im.shape[:2]
+    horizon = h * 0.5 - f * sin(pitch) / cos(pitch)
+    v = np.arange(h)
+    top = np.clip((v - horizon + h * 0.53) / (h * 0.53), 0, 1)
+    bottom = np.clip((v - horizon) / h, 0, 1) ** 0.48
+    color = np.array(sky) + (np.subtract(low, sky) * top[:, None])
+    color[v >= horizon] = np.array((156, 91, 83)) + bottom[v >= horizon, None] * (
+        -130,
+        -65,
+        -41,
+    )
+    im[:] = np.clip(color, 0, 255).astype("uint8")[:, None]
+
+    def line(p, q, col, n=1):
+        cv2.line(im, p[:2], q[:2], col, max(1, int(n)), cv2.LINE_AA)
+
+    def polygon(points, c):
+        cv2.fillPoly(im, [np.int32([p[:2] for p in points])], c, cv2.LINE_AA)
+
+    def flare(p, r, c):
+        x, y = p[:2]
+        r = max(2, min(int(r), w))
+        x0, y0 = max(0, x - r), max(0, y - r)
+        x1, y1 = min(w, x + r), min(h, y + r)
+        if x0 >= x1 or y0 >= y1:
+            return
+        j, i = np.ogrid[y0:y1, x0:x1]
+        lum = np.clip(1 - ((i - x) ** 2 + (j - y) ** 2) / r**2, 0, 1) ** 4
+        patch = im[y0:y1, x0:x1]
+        patch[:] = np.minimum(255, patch + lum[:, :, None] * c)
+
+    sun = proj(-48, 24, 195)
+    flare(sun, w * 0.34, (94, 53, 12))
+    cv2.circle(im, sun[:2], max(1, int(sun[2] * 11)), (255, 251, 209), -1, cv2.LINE_AA)
+    rng = np.random.default_rng(245)
+    for j in range(3):
+        peaks = []
+        for i in range(-80, 81):
+            phi = i * 0.023
+            dist = 142 - j * 42
+            y = dist * (
+                0.115 - 0.04 * j + 0.034 * sin(phi * 12 + 2 * j) + 0.065 * rng.random()
+            )
+            p = proj(dist * sin(phi), y, dist * cos(phi))
+            if p[2] < f / 5:
+                peaks.append(p)
+        col = [(202, 111, 91), (148, 76, 88), (94, 57, 79)][j]
+        floor = int(horizon + h * 0.035 * j)
+        for left, right in zip(peaks, peaks[1:]):
+            if right[0] < 0 or left[0] > w:
+                continue
+            polygon([left, right, (right[0], floor), (left[0], floor)], col)
+            if right[1] < left[1]:
+                polygon(
+                    [left, right, (left[0] - w * 0.015, floor)],
+                    [(247, 163, 105), (182, 97, 90), (134, 77, 85)][j],
+                )
+    for z in range(-26, 60, 3):
+        pts = [proj(x, 0, z) for x in range(-55, 56, 4)]
+        for p, q in zip(pts, pts[1:]):
+            if max(p[2], q[2]) < f / 2:
+                line(p, q, (132, 78, 78))
+    for x in range(-45, 46, 4):
+        p = proj(x, 0, 46)
+        for z in range(44, -32, -3):
+            q = proj(x, 0, z)
+            if q[2] < f / 2:
+                line(p, q, (132, 78, 78))
+            p = q
+    steel = (39, 32, 56)
+    edge = (255, 181, 100)
+    light = (127, 255, 236)
+    towers = []
+    for row in range(-3, 8):
+        for column in range(-6, 7):
+            x = column * 8 + 1 + 4 * (row % 2)
+            z = row * 8
+            if z == 0 or (z < 0 and pulse < 0) or (z < 0 and abs(x) < 5):
+                continue
+            base = proj(x, 0, z)
+            if base[2] >= f / 2 or abs(base[0] - w / 2) > w * 0.5 + base[2] * 2:
+                continue
+            towers.append((base[2], x, z))
+
+    def draw_towers(front):
+        for k, x, z in sorted(towers):
+            if (k > proj(1, 0, 0)[2]) != front:
+                continue
+            base = proj(x, 0, z)
+            if base[1] < 0 or base[1] > h + k * 5:
+                continue
+            age = pulse - 0.025 * sqrt((x - 1) ** 2 + z * z)
+            live = age >= 0
+            tilt = 0.3 + 0.75 * ease(age * 3) + 0.11 * sin(x + z)
+            hub = proj(x, 2.35, z)
+            end = proj(x + 1.3, -0.01, z - 1.3)
+            line(base, end, steel, k * 0.23)
+            for dx in [-0.65, 0.65]:
+                line(proj(x + dx, 0, z), proj(x, 1, z), steel, k * 0.1)
+            line(base, hub, steel, k * 0.21)
+            line(proj(x - 0.07, 0.15, z), proj(x - 0.07, 2.35, z), edge, k * 0.04)
+            tip = proj(x - sin(tilt) * 1.46, 2.35 + cos(tilt) * 1.46, z)
+            ring = []
+            for i in range(16):
+                a = i * pi / 8
+                ring.append(
+                    proj(
+                        x + 1.4 * cos(a) * cos(tilt) - 0.5 * sin(tilt),
+                        2.35 + 1.4 * cos(a) * sin(tilt) + 0.5 * cos(tilt),
+                        z + 1.4 * sin(a),
+                    )
+                )
+            for i, p in enumerate(ring):
+                q = ring[i - 1]
+                polygon(
+                    [hub, p, q],
+                    [(232, 159, 105), (185, 112, 95), (86, 67, 92), (54, 48, 73)][
+                        i // 4
+                    ],
+                )
+                line(p, q, light if live else edge)
+            for p in ring[::8]:
+                line(p, tip, steel)
+            cv2.circle(
+                im,
+                tip[:2],
+                max(1, round(k * 0.11)),
+                light if live else (239, 89, 56),
+                -1,
+                cv2.LINE_AA,
+            )
+            if live:
+                flare(tip, k * (0.82 + 1.3 * (1 - ease(age * 3))), (20, 195, 180))
+                if age < 0.32:
+                    line(
+                        tip,
+                        proj(x - sin(tilt) * 1.46, 4 + age * 25, z),
+                        light,
+                        k * 0.032,
+                    )
+
+    draw_towers(False)
+    return draw_towers
+
+
 def render(project, shot, t):
     s = shot["stage"]
     a = s.get("action", "repair")
@@ -38,12 +185,36 @@ def render(project, shot, t):
         d *= 0.84 + 0.09 * cos(pi * u)
         angle += 15 * u
         sky, low, sand = (38, 18, 52), (255, 101, 68), (90, 35, 43)
+    array = s.get("array", False)
+    pitch = 0.0
+    if array:
+        if a == "hold":
+            crane = ease(u)
+            d = 6 + 34 * crane
+            pitch = -0.11 + 0.58 * crane
+            angle += 25 * sin(pi * u) - 12 * crane
+            ty = 1.4 - 1.4 * crane
+        elif a == "walk":
+            angle += 10 - 22 * u
+            pitch = -0.07 + 0.09 * u
+        elif a == "repair":
+            angle += 12 - 22 * u
+            pitch = 0.04 * sin(u * pi)
     theta = radians(angle + s.get("yaw", 0))
     c, b = cos(theta), sin(theta)
     f = w * s.get("lens", 50) / 36
 
     def proj(x, y, z):
         x -= tx
+        if array:
+            forward = z * c + x * b
+            depth = d + forward * cos(pitch) + (ty - y) * sin(pitch)
+            k = f / max(0.2, depth)
+            return (
+                round(w / 2 + (x * c - z * b) * k),
+                round(h / 2 + ((ty - y) * cos(pitch) - forward * sin(pitch)) * k),
+                k,
+            )
         depth = d + z * c + x * b
         k = f / max(0.2, depth)
         return round(w / 2 + (x * c - z * b) * k), round(h / 2 + (ty - y) * k), k
@@ -90,6 +261,8 @@ def render(project, shot, t):
     for x, y, l in rng.random((260, 3)):
         yy = horizon + int(y * y * (h - horizon))
         line((int(x * w), yy), (int((x + 0.04 * l) * w), yy), sand, 1)
+    if array:
+        finish = valley(im, proj, pitch, f, u * 1.43 if a == "hold" else -1, sky, low)
     model = project.get("assets", {}).get("model")
     if model:
         from .errors import PrevisError
@@ -124,6 +297,18 @@ def render(project, shot, t):
         x, y, k = proj(*p)
         dot(x, y, r * k, dark)
         dot(x, y, 0.92 * r * k, col)
+        if array:
+            cv2.ellipse(
+                im,
+                (x, y),
+                (max(1, int(r * k)),) * 2,
+                0,
+                144,
+                277,
+                (255, 185, 98),
+                max(1, int(k * r * 0.13)),
+                cv2.LINE_AA,
+            )
         dot(
             x - int(0.26 * r * k),
             y - int(0.27 * r * k),
@@ -136,6 +321,14 @@ def render(project, shot, t):
         size = (p[2] + q[2]) * r
         line(p, q, dark, size)
         line(p, q, col, 0.81 * size)
+        if array:
+            offset = round(size * 0.29)
+            line(
+                (p[0] - offset, p[1]),
+                (q[0] - offset, q[1]),
+                (252, 174, 98),
+                size * 0.085,
+            )
 
     def shade(x):
         px, py, k = proj(x, 0, 0)
@@ -229,6 +422,18 @@ def render(project, shot, t):
 
     oval(head, 0.41, 0.317, dark)
     oval(head, 0.39, 0.298, pale)
+    if array:
+        cv2.ellipse(
+            im,
+            head[:2],
+            (int(head[2] * 0.4), int(head[2] * 0.305)),
+            0,
+            138,
+            280,
+            (255, 188, 106),
+            max(1, int(head[2] * 0.028)),
+            cv2.LINE_AA,
+        )
     gaze = 0.083 if live else -0.063 * ease(u * 4) if a == "look" else 0
     face = proj(x + 0.127, 1.56 + y + gaze, -0.22)
     oval(face, 0.257, 0.18, dark)
@@ -275,6 +480,8 @@ def render(project, shot, t):
                 glow = np.maximum(0, 1 - np.hypot(Y - yy, X - xx) / radius) ** 2
                 region = im[y1:y2, x1:x2]
                 region[:] = np.minimum(255, region + glow[:, :, None] * lamp)
+    if array:
+        finish(True)
     return Image.fromarray(im)
 
 
