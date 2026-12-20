@@ -3,7 +3,7 @@ project:
   id: array
   title: Orbital Echo
   description: A lone courier restores a silent relay on a salt flat at sunset.
-output: {width: 960, height: 3.840, fps: 24, director_hud: false}
+output: {width: 960, height: 540, fps: 24, director_hud: false}
 assets: {visor: "#86FDFF"}
 shots:
   - id: S01

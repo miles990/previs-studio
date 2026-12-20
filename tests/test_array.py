@@ -10,6 +10,8 @@ from previs_studio.stage import contact, render
 def test_array_action_and_crane():
     path = Path(__file__).parents[1] / "src/previs_studio/templates/array.yaml"
     project = yaml.safe_load(path.read_text())
+    assert project["output"]["height"] == 540
+    assert render(project, project["shots"][0], 0).size == (960,540)
     project["output"].update(width=400, height=225)
     assert sum(s["duration"] for s in project["shots"]) == 15
     repair, crane = project["shots"][2:]
