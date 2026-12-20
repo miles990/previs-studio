@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import tempfile
+from fractions import Fraction
+from contextlib import closing
+from itertools import islice
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -11,39 +17,15 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from previs_studio.errors import PrevisError
-from previs_studio.ffmpeg_util import encode_rgb_frames, probe_video
+from previs_studio.ffmpeg_util import (
+    RgbStreamEncoder,
+    probe_video,
+    require_ffmpeg,
+    require_ffprobe,
+)
 from previs_studio.paths import contained_path, require_safe_shot_id
-from previs_studio.previs import _font, hex_to_rgb, interpolate_keyframes, render_previs
+from previs_studio.previs import _font, hex_to_rgb, interpolate_keyframes
 from previs_studio.project import default_output_dir, load_project
-
-
-def _read_video(path: Path) -> tuple[list[np.ndarray], float]:
-    cap = cv2.VideoCapture(str(path))
-    if not cap.isOpened():
-        raise PrevisError(
-            "Cannot open video",
-            f"OpenCV could not open {path}",
-            status=404,
-            type_slug="not-found",
-            instance=str(path),
-        )
-    fps = float(cap.get(cv2.CAP_PROP_FPS) or 24.0)
-    frames: list[np.ndarray] = []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    cap.release()
-    if not frames:
-        raise PrevisError(
-            "Empty video",
-            f"No frames decoded from {path}",
-            status=422,
-            type_slug="empty-video",
-            instance=str(path),
-        )
-    return frames, fps
 
 
 def _roi_slice(shape: tuple[int, ...], roi: list[float] | None) -> tuple[slice, slice]:
@@ -67,7 +49,9 @@ def _roi_slice(shape: tuple[int, ...], roi: list[float] | None) -> tuple[slice, 
     return slice(y0, y1), slice(x0, x1)
 
 
-def op_recolor_mask(frames: list[np.ndarray], op: dict[str, Any]) -> tuple[list[np.ndarray], dict[str, Any]]:
+def op_recolor_mask(
+    frames: list[np.ndarray], op: dict[str, Any]
+) -> tuple[list[np.ndarray], dict[str, Any]]:
     low = np.array(op["hsv_low"], dtype=np.uint8)
     high = np.array(op["hsv_high"], dtype=np.uint8)
     target = op["target_hsv"]
@@ -119,7 +103,9 @@ def op_recolor_mask(frames: list[np.ndarray], op: dict[str, Any]) -> tuple[list[
     return out, report
 
 
-def op_patch_text(frames: list[np.ndarray], op: dict[str, Any]) -> tuple[list[np.ndarray], dict[str, Any]]:
+def op_patch_text(
+    frames: list[np.ndarray], op: dict[str, Any]
+) -> tuple[list[np.ndarray], dict[str, Any]]:
     text = str(op["text"])
     fill = hex_to_rgb(op.get("fill") or "#1B2744")
     color = hex_to_rgb(op.get("color") or "#F4EFE6")
@@ -169,7 +155,9 @@ def op_patch_text(frames: list[np.ndarray], op: dict[str, Any]) -> tuple[list[np
     return out, report
 
 
-def _template_from_roi(frame: np.ndarray, roi: list[float]) -> tuple[np.ndarray, tuple[int, int]]:
+def _template_from_roi(
+    frame: np.ndarray, roi: list[float]
+) -> tuple[np.ndarray, tuple[int, int]]:
     ys, xs = _roi_slice(frame.shape, roi)
     tmpl = frame[ys, xs].copy()
     return tmpl, (xs.start, ys.start)
@@ -180,8 +168,12 @@ def op_tracked_overlay(
     op: dict[str, Any],
     *,
     fps: float = 24.0,
+    offset: int = 0,
+    reference: np.ndarray | None = None,
 ) -> tuple[list[np.ndarray], dict[str, Any]]:
-    mode = op.get("mode") or ("template" if op.get("roi") and not op.get("keyframes") else "keyframed")
+    mode = op.get("mode") or (
+        "template" if op.get("roi") and not op.get("keyframes") else "keyframed"
+    )
     overlay = op.get("overlay") or "glow"
     color = hex_to_rgb(op.get("color") or "#7CFFB2")
     radius = float(op.get("radius") or 18)
@@ -196,14 +188,21 @@ def op_tracked_overlay(
                 status=422,
                 type_slug="invalid-op",
             )
-        template, _ = _template_from_roi(frames[0], op["roi"])
+        template, _ = _template_from_roi(
+            reference if reference is not None else frames[0], op["roi"]
+        )
         if template.size == 0:
-            raise PrevisError("Empty template", "Template ROI produced an empty crop.", status=422, type_slug="invalid-roi")
+            raise PrevisError(
+                "Empty template",
+                "Template ROI produced an empty crop.",
+                status=422,
+                type_slug="invalid-roi",
+            )
 
     out: list[np.ndarray] = []
     h, w = frames[0].shape[:2]
     for index, frame in enumerate(frames):
-        t = index / max(fps, 1e-6)
+        t = (offset + index) / max(fps, 1e-6)
         confidence = 1.0
         if mode == "template" and template is not None:
             gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
@@ -229,14 +228,18 @@ def op_tracked_overlay(
         draw = ImageDraw.Draw(glow)
         r = radius
         if overlay == "ring":
-            draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=color + (230,), width=3)
+            draw.ellipse(
+                [cx - r, cy - r, cx + r, cy + r], outline=color + (230,), width=3
+            )
         elif overlay == "crosshair":
             draw.line([(cx - r, cy), (cx + r, cy)], fill=color + (230,), width=2)
             draw.line([(cx, cy - r), (cx, cy + r)], fill=color + (230,), width=2)
         else:
             for i, alpha in ((2.2, 40), (1.5, 80), (1.0, 140), (0.45, 220)):
                 rr = r * i
-                draw.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=color + (alpha,))
+                draw.ellipse(
+                    [cx - rr, cy - rr, cx + rr, cy + rr], fill=color + (alpha,)
+                )
         composed = Image.alpha_composite(image, glow).convert("RGB")
         out.append(np.asarray(composed))
 
@@ -248,7 +251,10 @@ def op_tracked_overlay(
         "overlay": overlay,
         "mean_confidence": round(mean_conf, 4),
         "frames": len(frames),
-        "centers": [{"x": round(x, 2), "y": round(y, 2)} for x, y in centers[:: max(1, len(centers) // 8)]],
+        "centers": [
+            {"x": round(x, 2), "y": round(y, 2)}
+            for x, y in centers[:: max(1, len(centers) // 8)]
+        ],
         "self_check": "pass" if (mode != "template" or mean_conf >= 0.35) else "warn",
     }
     return out, report
@@ -287,13 +293,25 @@ def op_extend_shot(
     *,
     fps: float,
 ) -> tuple[list[np.ndarray], dict[str, Any]]:
+    report = {}
+    return frames + list(
+        _extend(iter(frames), op, fps, report, passthrough=False)
+    ), report
+
+
+def _extend(frames, op, fps, report, passthrough=True):
+    last = None
+    for last in frames:
+        if passthrough:
+            yield last
+    if last is None:
+        return
     seconds = float(op["seconds"])
     mode = op.get("mode") or "pan_zoom"
     zoom_to = float(op.get("zoom_to") or 1.12)
     overlay = op.get("overlay") or "none"
     extra = max(1, int(round(seconds * fps)))
-    last = frames[-1]
-    added: list[np.ndarray] = []
+
     for i in range(extra):
         u = (i + 1) / extra
         if mode == "hold":
@@ -304,18 +322,19 @@ def op_extend_shot(
             frame = _particles(frame, i / fps, (255, 214, 140))
         elif overlay == "glow":
             frame = _particles(frame, i / fps, (124, 255, 178))
-        added.append(frame)
-    report = {
-        "id": op["id"],
-        "type": "extend_shot",
-        "mode": mode,
-        "added_frames": extra,
-        "added_seconds": round(extra / fps, 3),
-        "requested_seconds": seconds,
-        "overlay": overlay,
-        "self_check": "pass",
-    }
-    return frames + added, report
+        yield frame
+    report.update(
+        {
+            "id": op["id"],
+            "type": "extend_shot",
+            "mode": mode,
+            "added_frames": extra,
+            "added_seconds": round(extra / fps, 3),
+            "requested_seconds": seconds,
+            "overlay": overlay,
+            "self_check": "pass",
+        }
+    )
 
 
 OPS = {
@@ -325,7 +344,9 @@ OPS = {
 }
 
 
-def resample_frames(frames: list[np.ndarray], source_fps: float, target_fps: float) -> list[np.ndarray]:
+def resample_frames(
+    frames: list[np.ndarray], source_fps: float, target_fps: float
+) -> list[np.ndarray]:
     if not frames:
         return frames
     if source_fps <= 0 or abs(source_fps - target_fps) < 1e-3:
@@ -340,26 +361,13 @@ def resample_frames(frames: list[np.ndarray], source_fps: float, target_fps: flo
     return resampled
 
 
-def _split_shots(frames: list[np.ndarray], project: dict[str, Any], fps: float) -> dict[str, list[np.ndarray]]:
-    shots: dict[str, list[np.ndarray]] = {}
-    cursor = 0
-    for shot in project["shots"]:
-        count = max(1, int(round(float(shot["duration"]) * fps)))
-        shots[require_safe_shot_id(shot["id"])] = frames[cursor : cursor + count]
-        cursor += count
-    if cursor < len(frames) and project["shots"]:
-        # Keep leftover frames on the last shot (container padding).
-        last_id = require_safe_shot_id(project["shots"][-1]["id"])
-        shots[last_id] = shots[last_id] + frames[cursor:]
-    return shots
-
-
 def _resolve_source(project: dict[str, Any], project_path: Path, output: Path) -> Path:
     source = (project.get("post") or {}).get("source") or "previs"
     if source in {"previs", "output/previs.mp4"}:
         candidate = contained_path(output, "previs.mp4")
-        if not candidate.is_file():
-            render_previs(project_path, output)
+        from previs_studio.pack import _ensure_previs
+
+        _ensure_previs(project_path, project, output)
         return candidate
     path = Path(source)
     if not path.is_absolute():
@@ -384,80 +392,305 @@ def apply_post_ops(
     output = Path(out_dir) if out_dir else default_output_dir(project_path)
     output.mkdir(parents=True, exist_ok=True)
     source = _resolve_source(project, project_path, output)
-    frames, source_fps = _read_video(source)
-    project_fps = float(project["output"]["fps"])
-    frames = resample_frames(frames, source_fps, project_fps)
-    fps = project_fps
-    shot_frames = _split_shots(frames, project, fps)
-    reports: list[dict[str, Any]] = []
-    ops = [op for op in (project.get("post") or {}).get("ops") or [] if op.get("enabled", True)]
-
-    for op in ops:
-        op_type = op["type"]
-        shot_id = require_safe_shot_id(op.get("shot") or project["shots"][-1]["id"])
-        if shot_id not in shot_frames or not shot_frames[shot_id]:
-            raise PrevisError(
-                "Post op shot missing frames",
-                f"Op {op['id']} targets shot {shot_id} but no frames were decoded.",
-                status=422,
-                type_slug="invalid-op",
-            )
-        current = shot_frames[shot_id]
-        if op_type == "extend_shot":
-            updated, report = op_extend_shot(current, op, fps=fps)
-        elif op_type in OPS:
-            if op_type == "tracked_overlay":
-                updated, report = op_tracked_overlay(current, op, fps=fps)
-            else:
-                updated, report = OPS[op_type](current, op)
-        else:
-            raise PrevisError(
-                "Unknown post op",
-                f"Unsupported op type {op_type}",
-                status=422,
-                type_slug="invalid-op",
-            )
-        report["shot"] = shot_id
-        shot_frames[shot_id] = updated
-        reports.append(report)
-
-    assembled: list[np.ndarray] = []
-    shot_outputs = []
-    width = int(project["output"]["width"])
-    height = int(project["output"]["height"])
-    post_shot_dir = contained_path(output, "post_shots")
-    post_shot_dir.mkdir(parents=True, exist_ok=True)
-    key_dir = contained_path(output, "post_keyframes")
-    key_dir.mkdir(parents=True, exist_ok=True)
-    for shot in project["shots"]:
-        shot_id = require_safe_shot_id(shot["id"])
-        seq = shot_frames.get(shot_id) or []
-        if not seq:
-            continue
-        assembled.extend(seq)
-        shot_path = contained_path(output, "post_shots", f"{shot_id}.mp4")
-        encode_rgb_frames(seq, shot_path, width=width, height=height, fps=fps)
-        still = contained_path(output, "post_keyframes", f"{shot_id}.png")
-        Image.fromarray(seq[min(len(seq) // 2, len(seq) - 1)]).save(still)
-        shot_outputs.append({"id": shot_id, "frames": len(seq), "mp4": str(shot_path), "keyframe": str(still)})
-
+    width, height, fps = (project["output"][key] for key in ("width", "height", "fps"))
+    options = dict(width=width, height=height, fps=fps)
+    source_fps, audio = _streams(source)
+    ops = [
+        op
+        for op in (project.get("post") or {}).get("ops", [])
+        if op.get("enabled", True)
+    ]
+    reports = [{"shot": op.get("shot") or project["shots"][-1]["id"]} for op in ops]
+    shots = []
     dest = contained_path(output, "post.mp4")
-    encode_rgb_frames(assembled, dest, width=width, height=height, fps=fps)
-    spill_warnings = [r for r in reports if r.get("spill_warning")]
-    op_warnings = [r for r in reports if r.get("self_check") == "warn"]
-    report = {
-        "ok": True,
-        "source": str(source),
-        "source_fps": source_fps,
-        "fps": fps,
-        "mp4": str(dest),
-        "probe": probe_video(dest),
-        "ops": reports,
-        "spill_warnings": spill_warnings,
-        "op_warnings": op_warnings,
-        "self_check": "warn" if spill_warnings or op_warnings else "pass",
-        "shots": shot_outputs,
-        "frame_count": len(assembled),
-    }
-    contained_path(output, "post_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return report
+    report_path = contained_path(output, "post_report.json")
+    with tempfile.TemporaryDirectory(dir=output) as directory:
+        stage = Path(directory)
+        movie = stage / "post.mp4"
+        files = [(movie, dest)]
+        cursor = 0
+        with (
+            closing(_decode(source, **options)) as frames,
+            RgbStreamEncoder(movie, **options) as full,
+        ):
+            for number, shot in enumerate(project["shots"]):
+                sid = require_safe_shot_id(shot["id"])
+                length = max(1, round(shot["duration"] * fps))
+                # Preserve surplus source material on the final shot.
+                segment = (
+                    frames
+                    if number == len(project["shots"]) - 1
+                    else islice(frames, length)
+                )
+                counter = [0]
+                stream = _count(segment, counter)
+                for op, report in zip(ops, reports):
+                    if report["shot"] == sid:
+                        if op["type"] == "extend_shot":
+                            stream = _extend(stream, op, fps, report)
+                        else:
+                            stream = _transform(stream, op, fps, report)
+                path = contained_path(output, "post_shots", sid + ".mp4")
+                still = contained_path(output, "post_keyframes", sid + ".png")
+                video, png = stage / f"{number}.mp4", stage / f"{number}.png"
+                with RgbStreamEncoder(video, **options) as encoder:
+                    for index, frame in enumerate(stream):
+                        full.write(frame)
+                        encoder.write(frame)
+                        if index <= length // 2:
+                            thumbnail = frame
+                    if not encoder.count:
+                        raise PrevisError(
+                            "Missing frames",
+                            f"No source frames for {sid}",
+                            status=422,
+                            type_slug="empty-video",
+                        )
+                    Image.fromarray(thumbnail).save(png)
+                if audio:
+                    _mux(video, source, stage, cursor, counter[0], encoder.count, fps)
+                cursor += counter[0]
+                files.extend([(video, path), (png, still)])
+                shots.append(
+                    dict(
+                        id=sid,
+                        frames=encoder.count,
+                        source_frames=counter[0],
+                        mp4=str(path),
+                        keyframe=str(still),
+                    )
+                )
+        if audio:
+            _mux(
+                movie,
+                stage / "audio.pcm",
+                stage,
+                0,
+                full.count,
+                full.count,
+                fps,
+                raw=True,
+            )
+        if (
+            any(dst == source.resolve() for _, dst in files)
+            or source.resolve() == report_path
+        ):
+            raise PrevisError(
+                "Source conflict",
+                "Choose a source outside post outputs.",
+                status=422,
+                type_slug="invalid-op",
+            )
+        if any("type" not in r for r in reports):
+            raise PrevisError(
+                "Unknown post shot",
+                "Check op shot IDs",
+                status=422,
+                type_slug="invalid-op",
+            )
+        probe = probe_video(movie)
+        probe["path"] = str(dest)
+        warnings = [r for r in reports if r.get("self_check") == "warn"]
+        result = dict(
+            ok=True,
+            source=str(source),
+            source_fps=source_fps,
+            fps=fps,
+            audio=audio,
+            mp4=str(dest),
+            probe=probe,
+            ops=reports,
+            spill_warnings=[r for r in reports if r.get("spill_warning")],
+            op_warnings=warnings,
+            self_check="warn" if warnings else "pass",
+            shots=shots,
+            frame_count=full.count,
+        )
+        manifest = stage / "post_report.json"
+        manifest.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        report_path.unlink(missing_ok=True)
+        for tmp, target in files + [(manifest, report_path)]:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp.replace(target)
+        return result
+
+
+def _count(frames, counter):
+    for frame in frames:
+        counter[0] += 1
+        yield frame
+
+
+def _transform(frames, op, fps, report):
+    reference = None
+    totals = {}
+    centers = []
+    warn = False
+    for count, frame in enumerate(frames, 1):
+        if op["type"] == "tracked_overlay":
+            if reference is None:
+                reference = frame
+            out, detail = op_tracked_overlay(
+                [frame], op, fps=fps, offset=count - 1, reference=reference
+            )
+            if len(centers) < 8:
+                centers.extend(detail["centers"])
+        else:
+            out, detail = OPS[op["type"]]([frame], op)
+        report.update(detail)
+        warn |= detail["self_check"] == "warn"
+        for key in ("changed_pixel_ratio", "patched_pixel_ratio", "mean_confidence"):
+            if key in detail:
+                totals[key] = totals.get(key, 0) + detail[key]
+                report[key] = round(totals[key] / count, 6)
+        if centers:
+            report["centers"] = centers
+        if op["type"] == "recolor_mask":
+            report["spill_warning"] = warn
+        report.update(frames=count, self_check="warn" if warn else "pass")
+        yield out[0]
+
+
+def _run(command, **kwargs):
+    result = subprocess.run(command, stderr=subprocess.PIPE, check=False, **kwargs)
+    if result.returncode:
+        raise PrevisError(
+            "Media conversion failed",
+            result.stderr.decode(errors="replace")[-1000:],
+            status=422,
+            type_slug="invalid-media",
+        )
+    return result.stdout
+
+
+def _streams(path):
+    raw = _run(
+        [
+            require_ffprobe(),
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,avg_frame_rate,r_frame_rate",
+            "-of",
+            "json",
+            str(path),
+        ],
+        stdout=subprocess.PIPE,
+    )
+    streams = json.loads(raw)["streams"]
+    for s in streams:
+        if s["codec_type"] == "video":
+            for key in ("avg_frame_rate", "r_frame_rate"):
+                try:
+                    return float(Fraction(s[key])), any(
+                        t["codec_type"] == "audio" for t in streams
+                    )
+                except (KeyError, ZeroDivisionError, ValueError):
+                    continue
+    raise PrevisError(
+        "Cannot open video", str(path), status=422, type_slug="invalid-media"
+    )
+
+
+def _decode(source, width, height, fps) -> Iterator[np.ndarray]:
+    filters = f"fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+    cmd = [
+        require_ffmpeg(),
+        "-v",
+        "error",
+        "-xerror",
+        "-i",
+        str(source),
+        "-map",
+        "0:v:0",
+        "-vf",
+        filters,
+        "-pix_fmt",
+        "rgb24",
+        "-f",
+        "rawvideo",
+        "-",
+    ]
+    size = width * height * 3
+    with (
+        tempfile.TemporaryFile() as errors,
+        subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors) as proc,
+    ):
+        try:
+            while data := proc.stdout.read(size):
+                if len(data) != size:
+                    raise PrevisError(
+                        "Short frame",
+                        str(source),
+                        status=422,
+                        type_slug="invalid-media",
+                    )
+                yield np.frombuffer(data, np.uint8).reshape(height, width, 3)
+            if proc.wait():
+                errors.seek(0)
+                raise PrevisError(
+                    "Video decoding failed",
+                    errors.read(1000).decode(errors="replace"),
+                    status=422,
+                    type_slug="invalid-media",
+                )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def _mux(video, source, stage, start, original, total, fps, raw=False):
+    # Append each trimmed and padded shot to a PCM spool to avoid AAC priming gaps.
+    ff = [require_ffmpeg(), "-v", "error", "-y"]
+    fmt = ["-f", "s16le", "-ar", "48000", "-ac", "2"]
+    if not raw:
+        part = stage / "part.pcm"
+        filters = f"atrim=duration={original / fps},asetpts=PTS-STARTPTS,apad"
+        _run(
+            ff
+            + [
+                "-ss",
+                str(start / fps),
+                "-i",
+                str(source),
+                "-map",
+                "0:a:0",
+                "-af",
+                filters,
+                "-t",
+                str(total / fps),
+                *fmt,
+                str(part),
+            ]
+        )
+        size = 4 * round(total / fps * 48000)
+        with part.open("r+b") as clip, (stage / "audio.pcm").open("ab") as mix:
+            clip.truncate(size)
+            while block := clip.read(65536):
+                mix.write(block)
+        source = part
+    tmp = stage / "mux.mp4"
+    _run(
+        ff
+        + [
+            "-i",
+            str(video),
+            *fmt,
+            "-i",
+            str(source),
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(tmp),
+        ]
+    )
+    tmp.replace(video)
