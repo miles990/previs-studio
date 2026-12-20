@@ -1,0 +1,224 @@
+"""Platform-agnostic production pack: keyframes, prompts, director sheet, cost table."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+from previs_studio.errors import PrevisError
+from previs_studio.previs import render_previs
+from previs_studio.project import default_output_dir, load_project
+
+DEFAULT_PROVIDERS = [
+    {"id": "generic-low", "name": "Generic low", "usd_per_second": 0.02, "notes": "Placeholder rate. Replace with your vendor table."},
+    {"id": "generic-mid", "name": "Generic mid", "usd_per_second": 0.05, "notes": "Placeholder rate. Replace with your vendor table."},
+    {"id": "generic-high", "name": "Generic high", "usd_per_second": 0.12, "notes": "Placeholder rate. Replace with your vendor table."},
+]
+
+
+def _providers(project: dict[str, Any]) -> list[dict[str, Any]]:
+    pack = project.get("production_pack") or {}
+    providers = pack.get("providers") or DEFAULT_PROVIDERS
+    return providers
+
+
+def estimate_costs(project: dict[str, Any]) -> dict[str, Any]:
+    pack = project.get("production_pack") or {}
+    takes = int(pack.get("takes_per_shot") or 1)
+    shots = []
+    total_seconds = 0.0
+    for shot in project["shots"]:
+        duration = float(shot["duration"])
+        total_seconds += duration
+        shots.append({"id": shot["id"], "duration": duration, "billed_seconds": round(duration * takes, 3)})
+    billed = total_seconds * takes
+    rows = []
+    for provider in _providers(project):
+        rate = float(provider["usd_per_second"])
+        rows.append(
+            {
+                "id": provider["id"],
+                "name": provider["name"],
+                "usd_per_second": rate,
+                "takes_per_shot": takes,
+                "timeline_seconds": round(total_seconds, 3),
+                "billed_seconds": round(billed, 3),
+                "estimated_usd": round(billed * rate, 4),
+                "notes": provider.get("notes"),
+            }
+        )
+    default_id = pack.get("default_provider") or (rows[0]["id"] if rows else None)
+    return {
+        "takes_per_shot": takes,
+        "timeline_seconds": round(total_seconds, 3),
+        "billed_seconds": round(billed, 3),
+        "default_provider": default_id,
+        "providers": rows,
+        "shots": shots,
+        "disclaimer": "Estimates use the rate table in project.yaml. previs-studio never calls paid generation APIs.",
+    }
+
+
+def shot_prompt(project: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]:
+    camera = shot.get("camera") or {"move": "static"}
+    lighting = shot.get("lighting") or (project.get("scene") or {}).get("lighting") or "dusk"
+    actors = [
+        {
+            "id": a.get("id"),
+            "kind": a.get("kind"),
+            "label": a.get("label"),
+            "space": a.get("space", "2.5d"),
+        }
+        for a in shot.get("actors") or []
+    ]
+    props = [
+        {"id": p.get("id"), "kind": p.get("kind"), "label": p.get("label"), "text": p.get("text")}
+        for p in shot.get("props") or []
+    ]
+    beats = shot.get("beats") or []
+    authored = shot.get("prompt") or shot.get("title") or shot["id"]
+    structured = (
+        f"{authored} Camera: {camera.get('move', 'static')}. Lighting: {lighting}. "
+        f"Duration: {shot['duration']}s. "
+        f"Actors: {', '.join(a.get('label') or a.get('id') for a in shot.get('actors') or []) or 'none'}. "
+        f"Props: {', '.join(p.get('label') or p.get('id') for p in shot.get('props') or []) or 'none'}."
+    )
+    return {
+        "shot": shot["id"],
+        "title": shot.get("title"),
+        "duration": shot["duration"],
+        "camera": camera,
+        "lighting": lighting,
+        "beats": beats,
+        "actors": actors,
+        "props": props,
+        "prompt": structured,
+        "negative_prompt": "garbled text, extra limbs, watermark, logo, low-res, deformed dish, unreadable signage",
+    }
+
+
+def _ensure_previs(project_path: Path, output: Path) -> dict[str, Any]:
+    report_path = output / "previs_report.json"
+    mp4_path = output / "previs.mp4"
+    if mp4_path.is_file() and report_path.is_file():
+        return json.loads(report_path.read_text(encoding="utf-8"))
+    return render_previs(project_path, output)
+
+
+def build_production_pack(
+    project_path: str | Path,
+    out_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    project_path = Path(project_path)
+    project = load_project(project_path)
+    output = Path(out_dir) if out_dir else default_output_dir(project_path)
+    output.mkdir(parents=True, exist_ok=True)
+    previs_report = _ensure_previs(project_path, output)
+
+    pack_dir = output / "pack"
+    key_dir = pack_dir / "keyframes"
+    ref_dir = pack_dir / "references"
+    prompt_dir = pack_dir / "prompts"
+    for folder in (key_dir, ref_dir, prompt_dir):
+        folder.mkdir(parents=True, exist_ok=True)
+
+    copied_keys = []
+    for item in previs_report.get("keyframes") or []:
+        src = Path(item["path"])
+        if src.is_file():
+            dest = key_dir / src.name
+            shutil.copy2(src, dest)
+            copied_keys.append(str(dest))
+
+    references = []
+    previs_mp4 = Path(previs_report["mp4"])
+    if previs_mp4.is_file():
+        dest = ref_dir / "previs.mp4"
+        shutil.copy2(previs_mp4, dest)
+        references.append(str(dest))
+    for shot in project["shots"]:
+        shot_mp4 = output / "shots" / f"{shot['id']}.mp4"
+        if shot_mp4.is_file():
+            dest = ref_dir / f"{shot['id']}.mp4"
+            shutil.copy2(shot_mp4, dest)
+            references.append(str(dest))
+
+    prompts = [shot_prompt(project, shot) for shot in project["shots"]]
+    for item in prompts:
+        (prompt_dir / f"{item['shot']}.json").write_text(json.dumps(item, indent=2), encoding="utf-8")
+        (prompt_dir / f"{item['shot']}.txt").write_text(item["prompt"] + "\n", encoding="utf-8")
+
+    costs = estimate_costs(project)
+    pack_doc = {
+        "schema_version": project["schema_version"],
+        "project": project["project"],
+        "output": project["output"],
+        "shots": prompts,
+        "keyframes": copied_keys,
+        "references": references,
+        "costs": costs,
+        "vendor_lock_in": False,
+        "paid_api_calls": 0,
+    }
+    pack_json = pack_dir / "production_pack.json"
+    pack_json.write_text(json.dumps(pack_doc, indent=2), encoding="utf-8")
+
+    lines = [
+        f"# Director Sheet — {project['project']['title']}",
+        "",
+        project["project"].get("description") or "",
+        "",
+        f"- Project id: `{project['project']['id']}`",
+        f"- Schema: `{project['schema_version']}`",
+        f"- Resolution: {project['output']['width']}×{project['output']['height']} @ {project['output']['fps']} fps",
+        f"- Timeline: {costs['timeline_seconds']} s across {len(project['shots'])} shots",
+        "",
+        "## Cost estimates (local rate table, no API calls)",
+        "",
+        "| Provider | USD / s | Takes | Billed seconds | Estimate (USD) |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for row in costs["providers"]:
+        lines.append(
+            f"| {row['name']} (`{row['id']}`) | {row['usd_per_second']:.4f} | {row['takes_per_shot']} | {row['billed_seconds']} | {row['estimated_usd']:.4f} |"
+        )
+    lines += ["", costs["disclaimer"], "", "## Shots", ""]
+    for item in prompts:
+        lines += [
+            f"### {item['shot']} — {item.get('title') or ''}",
+            "",
+            f"- Duration: {item['duration']} s",
+            f"- Camera: `{(item.get('camera') or {}).get('move', 'static')}`",
+            f"- Lighting: {item['lighting']}",
+            f"- Prompt: {item['prompt']}",
+            f"- Negative: {item['negative_prompt']}",
+            "",
+        ]
+        if item.get("beats"):
+            lines.append("Beats:")
+            for beat in item["beats"]:
+                lines.append(f"- t={beat['t']}: {beat['label']}")
+            lines.append("")
+    sheet = pack_dir / "DIRECTOR_SHEET.md"
+    sheet.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+
+    if not copied_keys:
+        raise PrevisError(
+            "Production pack incomplete",
+            "No keyframes were available to package.",
+            status=500,
+            type_slug="pack-error",
+        )
+
+    return {
+        "ok": True,
+        "pack_dir": str(pack_dir),
+        "production_pack": str(pack_json),
+        "director_sheet": str(sheet),
+        "keyframes": copied_keys,
+        "references": references,
+        "costs": costs,
+        "shot_count": len(prompts),
+    }

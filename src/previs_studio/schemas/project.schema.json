@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/miles990/previs-studio/schemas/project.schema.json",
+  "title": "previs-studio project.yaml",
+  "description": "Diffable, versioned project file shared by humans, the CLI, the Web UI, and AI agents.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project", "output", "shots"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "project": { "$ref": "#/$defs/projectMeta" },
+    "output": { "$ref": "#/$defs/output" },
+    "scene": { "$ref": "#/$defs/scene" },
+    "shots": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/shot" }
+    },
+    "production_pack": { "$ref": "#/$defs/productionPack" },
+    "post": { "$ref": "#/$defs/post" }
+  },
+  "$defs": {
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#([0-9A-Fa-f]{6})$"
+    },
+    "norm": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "roi": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "description": "Normalized [x, y, width, height] in 0..1 frame space."
+    },
+    "hsv": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "integer" },
+      "description": "OpenCV HSV triple: H 0-179, S 0-255, V 0-255."
+    },
+    "projectMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "created": { "type": "string" }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height", "fps"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 160, "maximum": 3840 },
+        "height": { "type": "integer", "minimum": 90, "maximum": 2160 },
+        "fps": { "type": "number", "minimum": 1, "maximum": 60 },
+        "director_hud": { "type": "boolean", "default": true }
+      }
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sky": { "$ref": "#/$defs/hexColor" },
+        "horizon": { "$ref": "#/$defs/hexColor" },
+        "ground": { "$ref": "#/$defs/hexColor" },
+        "accent": { "$ref": "#/$defs/hexColor" },
+        "fill": { "$ref": "#/$defs/hexColor" },
+        "ink": { "$ref": "#/$defs/hexColor" }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lighting": {
+          "type": "string",
+          "enum": ["dawn", "day", "dusk", "night", "studio"]
+        },
+        "palette": { "$ref": "#/$defs/palette" }
+      }
+    },
+    "cameraPose": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "zoom": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["move"],
+      "properties": {
+        "move": { "type": "string", "enum": ["static", "pan", "zoom", "orbit"] },
+        "from": { "$ref": "#/$defs/cameraPose" },
+        "to": { "$ref": "#/$defs/cameraPose" }
+      }
+    },
+    "beat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "label"],
+      "properties": {
+        "t": { "type": "number", "minimum": 0 },
+        "label": { "type": "string", "minLength": 1 }
+      }
+    },
+    "keyframe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["t", "x", "y"],
+      "properties": {
+        "t": { "type": "number", "minimum": 0 },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "rotation": { "type": "number" },
+        "opacity": { "$ref": "#/$defs/norm" }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["human", "robot", "creature", "dish", "sign", "crate", "custom"]
+        },
+        "label": { "type": "string" },
+        "color": { "$ref": "#/$defs/hexColor" },
+        "accent": { "$ref": "#/$defs/hexColor" },
+        "text": { "type": "string" },
+        "space": { "type": "string", "enum": ["2.5d", "3d"], "default": "2.5d" },
+        "keyframes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/keyframe" }
+        }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "duration"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "duration": { "type": "number", "exclusiveMinimum": 0, "maximum": 120 },
+        "prompt": { "type": "string" },
+        "camera": { "$ref": "#/$defs/camera" },
+        "beats": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/beat" }
+        },
+        "actors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/entity" }
+        },
+        "props": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/entity" }
+        },
+        "palette": { "$ref": "#/$defs/palette" },
+        "lighting": {
+          "type": "string",
+          "enum": ["dawn", "day", "dusk", "night", "studio"]
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "usd_per_second"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "usd_per_second": { "type": "number", "minimum": 0 },
+        "notes": { "type": "string" }
+      }
+    },
+    "productionPack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "takes_per_shot": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "default_provider": { "type": "string" },
+        "providers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/provider" }
+        }
+      }
+    },
+    "postOp": {
+      "type": "object",
+      "required": ["id", "type"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": ["recolor_mask", "patch_text", "tracked_overlay", "extend_shot"]
+        },
+        "shot": { "type": "string" },
+        "enabled": { "type": "boolean", "default": true }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "recolor_mask" } } },
+          "then": {
+            "required": ["hsv_low", "hsv_high", "target_hsv"],
+            "properties": {
+              "hsv_low": { "$ref": "#/$defs/hsv" },
+              "hsv_high": { "$ref": "#/$defs/hsv" },
+              "target_hsv": { "$ref": "#/$defs/hsv" },
+              "roi": { "$ref": "#/$defs/roi" },
+              "max_area_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+              "preserve_value": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "patch_text" } } },
+          "then": {
+            "required": ["roi", "text"],
+            "properties": {
+              "roi": { "$ref": "#/$defs/roi" },
+              "text": { "type": "string" },
+              "fill": { "$ref": "#/$defs/hexColor" },
+              "color": { "$ref": "#/$defs/hexColor" },
+              "font_size": { "type": "integer", "minimum": 8, "maximum": 200 },
+              "inpaint": { "type": "boolean" }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "tracked_overlay" } } },
+          "then": {
+            "properties": {
+              "mode": { "type": "string", "enum": ["keyframed", "template"] },
+              "overlay": { "type": "string", "enum": ["glow", "ring", "crosshair"] },
+              "color": { "$ref": "#/$defs/hexColor" },
+              "radius": { "type": "number", "exclusiveMinimum": 0 },
+              "roi": { "$ref": "#/$defs/roi" },
+              "keyframes": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/keyframe" }
+              }
+            }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "extend_shot" } } },
+          "then": {
+            "required": ["seconds"],
+            "properties": {
+              "seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
+              "mode": { "type": "string", "enum": ["hold", "pan_zoom"] },
+              "zoom_to": { "type": "number", "exclusiveMinimum": 0 },
+              "overlay": { "type": "string", "enum": ["none", "particles", "glow"] }
+            }
+          }
+        }
+      ]
+    },
+    "post": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string" },
+        "ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/postOp" }
+        }
+      }
+    }
+  }
+}

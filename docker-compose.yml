@@ -1,0 +1,10 @@
+services:
+  previs-studio:
+    build: .
+    image: previs-studio:0.1.0
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./examples/satellite-robot:/work
+    working_dir: /work
+    command: ["serve", "--host", "0.0.0.0", "--port", "8765", "--project", "/work/project.yaml"]

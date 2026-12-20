@@ -1,0 +1,8 @@
+.git
+.venv
+__pycache__
+.pytest_cache
+output
+**/output
+*.mp4
+.mypy_cache

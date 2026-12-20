@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "previs-studio"
+version = "0.1.0"
+description = "Local-first AI-assisted video creator: free programmatic previs, platform-agnostic production packs, and frame-by-frame local post-production."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "previs-studio contributors" }]
+keywords = [
+  "previs",
+  "storyboard",
+  "ai-video",
+  "post-production",
+  "ffmpeg",
+  "mcp",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Multimedia :: Video",
+]
+dependencies = [
+  "pillow>=10.0",
+  "numpy>=1.26",
+  "opencv-python-headless>=4.8",
+  "pyyaml>=6.0",
+  "jsonschema>=4.20",
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "httpx>=0.27"]
+
+[project.urls]
+Homepage = "https://github.com/miles990/previs-studio"
+Documentation = "https://github.com/miles990/previs-studio/tree/main/docs"
+Issues = "https://github.com/miles990/previs-studio/issues"
+
+[project.scripts]
+previs-studio = "previs_studio.cli:main"
+previs-studio-mcp = "previs_studio.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+previs_studio = [
+  "schemas/*.json",
+  "web/*",
+  "templates/*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
