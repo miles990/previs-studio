@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 import shutil
+import zipfile
+
+from PIL import Image
+from previs_studio.continuity import notes
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +90,8 @@ def shot_prompt(project: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]
         f"Actors: {', '.join(a.get('label') or a.get('id') for a in shot.get('actors') or []) or 'none'}. "
         f"Props: {', '.join(p.get('label') or p.get('id') for p in shot.get('props') or []) or 'none'}."
     )
+    if "stage" in shot:
+        structured = f"{authored} Robot and relay. Stage: {json.dumps(shot['stage'])}. Duration: {shot['duration']}s."
     return {
         "shot": shot["id"],
         "title": shot.get("title"),
@@ -106,6 +112,8 @@ def _previs_cache_valid(project: dict[str, Any], output: Path, report: dict[str,
     mp4_path = contained_path(output, "previs.mp4")
     if not mp4_path.is_file() or digest(mp4_path) != report.get("digest"):
         return False
+    if not report.get("keyframes"):
+        return False
     for item in report.get("keyframes") or []:
         key_path = Path(item.get("path", ""))
         try:
@@ -114,9 +122,11 @@ def _previs_cache_valid(project: dict[str, Any], output: Path, report: dict[str,
             return False
         if not resolved.is_file() or not resolved.is_relative_to(output.resolve()):
             return False
+    hashes = {item["id"]: item.get("digest") for item in report.get("shots", [])}
     for shot in project["shots"]:
         shot_id = require_safe_shot_id(shot["id"])
-        if not contained_path(output, "shots", f"{shot_id}.mp4").is_file():
+        clip = contained_path(output, "shots", f"{shot_id}.mp4")
+        if not clip.is_file() or hashes.get(shot_id) != digest(clip):
             return False
     return True
 
@@ -144,6 +154,11 @@ def build_production_pack(
     output.mkdir(parents=True, exist_ok=True)
     previs_report = _ensure_previs(project_path, project, output)
 
+    clean = output
+    if project["output"].get("director_hud", True):
+        clean = contained_path(output, "clean")
+        previs_report = render_previs(project_path, clean, hud=False)
+
     pack_dir = contained_path(output, "pack")
     key_dir = contained_path(output, "pack", "keyframes")
     ref_dir = contained_path(output, "pack", "references")
@@ -169,7 +184,7 @@ def build_production_pack(
         references.append(str(dest))
     for shot in project["shots"]:
         shot_id = require_safe_shot_id(shot["id"])
-        shot_mp4 = contained_path(output, "shots", f"{shot_id}.mp4")
+        shot_mp4 = contained_path(clean, "shots", f"{shot_id}.mp4")
         if shot_mp4.is_file():
             dest = contained_path(output, "pack", "references", f"{shot_id}.mp4")
             shutil.copy2(shot_mp4, dest)
@@ -186,13 +201,27 @@ def build_production_pack(
         )
 
     costs = estimate_costs(project)
+    pages = []
+    for prompt, shot in zip(prompts, project["shots"]):
+        keys = [f"keyframes/{Path(k['path']).name}" for k in previs_report["keyframes"]
+                if k["shot"] == shot["id"]]
+        prompt.update(first=keys[0], last=keys[-1], motion=shot,
+                      reference=f"references/{shot['id']}.mp4")
+        with Image.open(pack_dir / keys[len(keys)//2]) as image:
+            image.thumbnail((960, 540))
+            pages.append(image.convert("RGB"))
+    pages[0].save(contained_path(output, "pack", "storyboard.pdf"), save_all=True, append_images=pages[1:])
     pack_doc = {
         "schema_version": project["schema_version"],
         "project": project["project"],
-        "output": project["output"],
+        "output": {**project["output"], "director_hud": False},
+        "continuity": list(notes(project)),
+        "assets": project.get("assets", {}),
+        "scene": project.get("scene", {}),
+        "fingerprint": project_render_fingerprint(project),
         "shots": prompts,
-        "keyframes": copied_keys,
-        "references": references,
+        "keyframes": ["keyframes/" + Path(x).name for x in copied_keys],
+        "references": ["references/" + Path(x).name for x in references],
         "costs": costs,
         "vendor_lock_in": False,
         "paid_api_calls": 0,
@@ -247,8 +276,16 @@ def build_production_pack(
             type_slug="pack-error",
         )
 
+    archive = contained_path(output, "production.zip")
+    names = ["storyboard.pdf", "DIRECTOR_SHEET.md", "production_pack.json",
+             *pack_doc["keyframes"], *pack_doc["references"]]
+    names.extend(f"prompts/{item['shot']}.{ext}" for item in prompts for ext in ("json", "txt"))
+    with zipfile.ZipFile(archive, "w") as bundle:
+        for name in names:
+            bundle.write(contained_path(pack_dir, name), name)
     return {
         "ok": True,
+        "archive": str(archive),
         "pack_dir": str(pack_dir),
         "production_pack": str(pack_json),
         "director_sheet": str(sheet),

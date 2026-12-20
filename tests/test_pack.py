@@ -34,3 +34,24 @@ def test_cost_estimates_use_rate_table(mini_project: Path):
     # 2.0 timeline seconds * 2 takes * $0.05
     assert mid["estimated_usd"] == 0.2
     assert costs["billed_seconds"] == 4.0
+
+
+def test_relocate_clean_pack(mini_project):
+    import zipfile
+    import shutil
+    import cv2
+    from tests.conftest import write_project
+    data = load_project(mini_project)
+    data["output"]["director_hud"] = True
+    write_project(mini_project.parent, data)
+    result = build_production_pack(mini_project)
+    root = mini_project.parent / "moved"
+    with zipfile.ZipFile(result["archive"]) as archive:
+        archive.extractall(root)
+    shutil.rmtree(mini_project.parent / "output")
+    doc = json.loads((root / "production_pack.json").read_text())
+    assert not doc["output"]["director_hud"]
+    assert (root / "storyboard.pdf").read_bytes().startswith(b"%PDF")
+    for name in doc["references"] + doc["keyframes"]:
+        assert not Path(name).is_absolute()
+        assert cv2.VideoCapture(str(root / name)).read()[0]
