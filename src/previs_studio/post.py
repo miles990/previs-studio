@@ -451,7 +451,8 @@ def apply_post_ops(
                     else islice(frames, length)
                 )
                 counter = [0]
-                stream = _count(segment, counter)
+                current = []
+                stream = _count(segment, counter, current)
                 for op, report in zip(ops, reports):
                     if report["shot"] == sid:
                         if op["type"] == "extend_shot":
@@ -460,13 +461,17 @@ def apply_post_ops(
                             stream = _transform(stream, op, fps, report)
                 path = contained_path(output, "post_shots", sid + ".mp4")
                 still = contained_path(output, "post_keyframes", sid + ".png")
+                comparison = contained_path(
+                    output, "post_keyframes", sid + ".compare.png"
+                )
+                compare = stage / f"{number}.compare.png"
                 video, png = stage / f"{number}.mp4", stage / f"{number}.png"
                 with RgbStreamEncoder(video, **options) as encoder:
                     for index, frame in enumerate(stream):
                         full.write(frame)
                         encoder.write(frame)
-                        if index <= length // 2:
-                            thumbnail = frame
+                        if index <= length // 2 and index < counter[0]:
+                            original, thumbnail, sample = current[0], frame, index
                     if not encoder.count:
                         raise PrevisError(
                             "Missing frames",
@@ -475,10 +480,16 @@ def apply_post_ops(
                             type_slug="empty-video",
                         )
                     Image.fromarray(thumbnail).save(png)
+                    diff = cv2.convertScaleAbs(
+                        cv2.absdiff(original, thumbnail), alpha=4
+                    )
+                    Image.fromarray(np.hstack((original, thumbnail, diff))).save(
+                        compare
+                    )
                 if audio:
                     _mux(video, source, stage, cursor, counter[0], encoder.count, fps)
                 cursor += counter[0]
-                files.extend([(video, path), (png, still)])
+                files.extend([(video, path), (png, still), (compare, comparison)])
                 shots.append(
                     dict(
                         id=sid,
@@ -486,6 +497,8 @@ def apply_post_ops(
                         source_frames=counter[0],
                         mp4=str(path),
                         keyframe=str(still),
+                        comparison=str(comparison),
+                        sample_frame=sample,
                     )
                 )
         if audio:
@@ -556,8 +569,9 @@ def apply_post_ops(
         return result
 
 
-def _count(frames, counter):
+def _count(frames, counter, current):
     for frame in frames:
+        current[:] = [frame]
         counter[0] += 1
         yield frame
 
@@ -635,6 +649,8 @@ def _transform(frames, op, fps, report):
                         self_check="warn",
                         review_reasons=sorted(reasons),
                     )
+                    for key, total in totals.items():
+                        report[key] = round(total / count, 6)
                     yield frame
                     continue
                 h, w = frame.shape[:2]

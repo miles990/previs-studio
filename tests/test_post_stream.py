@@ -119,3 +119,19 @@ def test_miss_does_not_change_unselected_pixels():
     out, detail = op_recolor_mask([frame], op)
     assert detail["changed_pixel_ratio"] > 0
     assert np.array_equal(out[0][:, 30:], frame[:, 30:])
+
+
+def test_review_sheet_is_pre_encode_and_shot_local(mini_project):
+    from PIL import Image
+
+    data = deepcopy(MINI_PROJECT)
+    data["post"]["ops"] = [data["post"]["ops"][1]]
+    report = apply_post_ops(write_project(mini_project.parent, data))
+    assert report["visual_review"] == "required"
+    before, after, diff = np.hsplit(
+        np.asarray(Image.open(report["shots"][0]["comparison"])), 3
+    )
+    assert np.any(diff)
+    expected = np.abs(after.astype(int) - before) * 4
+    assert np.array_equal(np.minimum(expected, 255), diff)
+    assert not np.any(np.asarray(Image.open(report["shots"][1]["comparison"]))[:, 640:])
