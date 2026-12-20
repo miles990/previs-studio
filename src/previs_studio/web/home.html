@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Previs Studio · 故事工作室</title>
+<link rel="stylesheet" href="/static/home.css">
+<script defer src="/static/home.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a href="/" class="logo"><svg width="30" height="28" viewBox="0 0 30 28" fill="currentColor"><path d="M0 26 9 2h6L6 26zm10 0 9-24h6l-9 24zm10 0 5-13 5 4-4 9z"/></svg>Previs <span>Studio</span></a>
+<nav><a href="/">創作</a><a href="/#recent">我的作品</a><a href="/demo">專業工作室 ↗</a></nav>
+<small id="model">確認本機能力中…</small>
+</div></header>
+<main class="wrap">
+<div id="notice" role="alert" hidden></div>
+<section id="start">
+<div class="intro">
+<div><p class="eyebrow">故事工作室　／　本機製作</p>
+<h1>今天想拍什麼故事<span>？</span></h1>
+<form id="composer">
+<div id="modes" class="row">
+<button type="button" data-mode="story" aria-pressed="true">從創意開始</button>
+<button type="button" data-mode="image" aria-pressed="false">讓圖片動起來</button>
+<button type="button" data-mode="video" aria-pressed="false">修改影片</button>
+</div>
+<div class="paper">
+<textarea id="idea" aria-label="故事內容" rows="4" placeholder="一隻住在月球上的小狐狸，第一次看見地球。開頭有點孤獨，結尾很溫暖。"></textarea>
+<div id="attachments"></div>
+<div class="row" id="tools"></div>
+</div>
+<div class="row" id="options"></div>
+<div class="row"><small id="saveState">在這台電腦製作 · 費用 $0</small>
+<button id="submit" class="primary">開始創作　→</button></div>
+</form></div>
+<aside>
+<div class="art"><img id="cover" src="/gallery/fox.jpg" alt="月球上的小狐狸"><span id="frame">01 / 03</span></div>
+<div class="row"><div><small>靈感放映室</small><h2 id="example">月球上的小狐狸</h2></div>
+<button id="use">套用故事 ↙</button></div>
+<div class="row" id="strip"></div>
+</aside>
+</div>
+</section>
+<section id="job" hidden aria-live="polite"><p class="eyebrow">本機製作</p><h2 id="stage"></h2><progress></progress><p id="elapsed"></p></section>
+<section id="review" hidden></section>
+<section id="recent"><div class="row"><h2>我的作品</h2><button id="refresh">重新整理 ↻</button></div><div id="projects" class="grid"></div></section>
+</main>
+</body>
+</html>
