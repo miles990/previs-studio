@@ -53,7 +53,7 @@ async function request(path, body, method = "POST") {
             body: JSON.stringify(body),
           }
         : {};
-  const r = await fetch("/api/" + path, options);
+  const r = await fetch("api/" + path, options);
   if (!r.ok) {
     const data = await r.json();
     throw Error(
@@ -807,11 +807,11 @@ $("save").onclick = async () => {
 };
 function watch(el, key) {
   element(el, "video", "", {
-    src: "/media/" + key + ".mp4?t=" + Date.now(),
+    src: "media/" + key + ".mp4?t=" + Date.now(),
     controls: true,
   });
   element(el, "a", "Download " + key + ".mp4", {
-    href: "/media/" + key + ".mp4",
+    href: "media/" + key + ".mp4",
     download: key + ".mp4",
   });
 }
@@ -839,7 +839,7 @@ $("export").onclick = async () => {
         info.textContent = ["Complete", ...warnings].join(" · ");
         if (path === "pack") {
           element(el, "a", "Download production pack ↓", {
-            href: "/api/download",
+            href: "api/download",
             download: "pack.zip",
           });
         } else {
@@ -859,7 +859,7 @@ $("export").onclick = async () => {
               if (shot.comparison) {
                 const img = element(el, "img", "", {
                   src:
-                    "/media/post_keyframes/" +
+                    "media/post_keyframes/" +
                     encodeURIComponent(shot.id) +
                     ".compare.png?t=" +
                     Date.now(),

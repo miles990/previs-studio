@@ -255,7 +255,7 @@ async function review() {
     link(actions,"進入專業工作室修補 ↗",editor.href,"btn primary");
   } else link(actions,"專業工作室 ↗",item.editor);
   link(actions,"＋ 新作品","/");
-  if(item.kind==="video") return;
+  if(item.kind==="video" || item.kind==="demo") return;
   if(item.prompt) {
     const details=el(root,"details");
     el(details,"summary","原始故事");
