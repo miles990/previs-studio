@@ -71,3 +71,51 @@ def test_extend_middle_inserts_silence_and_preserves_later_source(tmp_path):
     with pytest.raises(PrevisError):
         apply_post_ops(write_project(tmp_path, project))
     assert Path(report["mp4"]).read_bytes() == before
+
+
+def test_tracker_skips_occlusion_and_duplicate_then_resumes():
+    from previs_studio.post import _transform
+
+    patch = np.random.default_rng(4).integers(0, 255, (20, 20, 3), dtype=np.uint8)
+    first = np.zeros((80, 100, 3), np.uint8)
+    first[20:40, 10:30] = patch
+    lost = np.zeros_like(first)
+    later = np.roll(first, 50, axis=1)
+    duplicate = first + later
+    op = dict(
+        type="patch_text",
+        id="t",
+        roi=[0.1, 0.25, 0.2, 0.25],
+        track=True,
+        text="AB",
+        inpaint=False,
+    )
+    report = {}
+    changed = list(_transform(iter([first, lost, duplicate, later]), op, 24, report))
+    assert np.array_equal(changed[1], lost)
+    assert np.array_equal(changed[2], duplicate)
+    assert not np.array_equal(changed[3], later)
+    assert np.array_equal(changed[3][:, :60], later[:, :60])
+    assert report["skipped_frames"] == 2
+    assert report["self_check"] == "warn"
+
+
+def test_miss_does_not_change_unselected_pixels():
+    from previs_studio.post import op_recolor_mask
+
+    frame = np.random.default_rng(1).integers(0, 255, (40, 60, 3), dtype=np.uint8)
+    op = dict(
+        id="target",
+        hsv_low=[80, 80, 80],
+        hsv_high=[100, 255, 255],
+        target_hsv=[20, 255, 255],
+        roi=[0, 0, 0.5, 1],
+    )
+    frame[:, :30] = [35, 35, 35]
+    out, detail = op_recolor_mask([frame], op)
+    assert detail["content_check"] == "warn"
+    assert np.array_equal(out[0], frame)
+    frame[10:20, 10:20] = [0, 255, 255]
+    out, detail = op_recolor_mask([frame], op)
+    assert detail["changed_pixel_ratio"] > 0
+    assert np.array_equal(out[0][:, 30:], frame[:, 30:])

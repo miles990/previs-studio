@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import shutil
 import tempfile
 from fractions import Fraction
 from contextlib import closing
@@ -14,7 +15,7 @@ from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from previs_studio.errors import PrevisError
 from previs_studio.ffmpeg_util import (
@@ -79,6 +80,7 @@ def op_recolor_mask(
             hsv_out[..., 2][sel] = int(target[2])
         bgr_out = cv2.cvtColor(hsv_out, cv2.COLOR_HSV2BGR)
         rgb_out = cv2.cvtColor(bgr_out, cv2.COLOR_BGR2RGB)
+        rgb_out[~sel] = frame[~sel]
         # Count pixels whose RGB actually moved, so the self-check tracks visible change.
         delta = np.abs(rgb_out.astype(np.int16) - frame.astype(np.int16)).sum(axis=2)
         changed = delta > 12
@@ -94,6 +96,7 @@ def op_recolor_mask(
         "max_area_ratio": max_area,
         "spill_warning": spill,
         "self_check": "warn" if spill else "pass",
+        "content_check": "warn" if not changed_total else "changed",
         "frames": len(frames),
         "hsv_low": op["hsv_low"],
         "hsv_high": op["hsv_high"],
@@ -116,28 +119,40 @@ def op_patch_text(
     out: list[np.ndarray] = []
     for frame in frames:
         ys, xs = _roi_slice(frame.shape, op["roi"])
-        work = frame.copy()
-        if use_inpaint:
-            mask = np.zeros(frame.shape[:2], dtype=np.uint8)
-            mask[ys, xs] = 255
-            bgr = cv2.cvtColor(work, cv2.COLOR_RGB2BGR)
-            bgr = cv2.inpaint(bgr, mask, 3, cv2.INPAINT_TELEA)
-            work = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        image = Image.fromarray(work)
-        draw = ImageDraw.Draw(image)
-        x0, x1 = xs.start, xs.stop
-        y0, y1 = ys.start, ys.stop
-        draw.rectangle([x0, y0, x1, y1], fill=fill)
-        draw.text(
-            ((x0 + x1) / 2, (y0 + y1) / 2),
-            text,
-            font=_font(font_size, bold=True),
-            fill=color,
-            anchor="mm",
-        )
-        patched_frame = np.asarray(image)
-        region = patched_frame[ys, xs]
         original = frame[ys, xs]
+        h, w = original.shape[:2]
+        if use_inpaint:
+            # Treat the median sign colour as background. Keep its outside border untouched.
+            gray = cv2.cvtColor(original, cv2.COLOR_RGB2GRAY)
+            mask = (np.abs(gray.astype(float) - np.median(gray)) > 45).astype(
+                np.uint8
+            ) * 255
+            mask = cv2.dilate(mask, np.ones((3, 3), np.uint8))
+            margin = max(1, round(min(h, w) * 0.08))
+            mask[:margin] = mask[-margin:] = 0
+            mask[:, :margin] = mask[:, -margin:] = 0
+            background = cv2.inpaint(original, mask, 3, cv2.INPAINT_TELEA)
+            image = Image.fromarray(background)
+        else:
+            image = Image.new("RGB", (w, h), fill)
+        draw = ImageDraw.Draw(image)
+        for size in range(min(font_size, 2 * h), 0, -1):
+            font = _font(size, bold=True)
+            if isinstance(font, ImageFont.FreeTypeFont):
+                font = font.font_variant(size=size)
+            left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+            if right - left <= w * 0.9 and bottom - top <= h * 0.8:
+                break
+        fits = right - left <= w and bottom - top <= h and bool(text.strip())
+        draw.text(
+            ((w - right - left) / 2, (h - bottom - top) / 2),
+            text,
+            font=font,
+            fill=color,
+        )
+        region = np.asarray(image)
+        patched_frame = frame.copy()
+        patched_frame[ys, xs] = region
         patched += int(np.any(region != original, axis=2).sum())
         total += int(region.shape[0] * region.shape[1])
         out.append(patched_frame)
@@ -149,8 +164,9 @@ def op_patch_text(
         "roi": op["roi"],
         "patched_pixel_ratio": round(ratio, 6),
         "inpaint": use_inpaint,
+        "fits": fits,
         "frames": len(frames),
-        "self_check": "pass" if ratio > 0 else "warn",
+        "self_check": "pass" if ratio > 0 and fits else "warn",
     }
     return out, report
 
@@ -161,6 +177,23 @@ def _template_from_roi(
     ys, xs = _roi_slice(frame.shape, roi)
     tmpl = frame[ys, xs].copy()
     return tmpl, (xs.start, ys.start)
+
+
+def _match(frame, template):
+    """Reject textureless, occluded or duplicated targets instead of guessing."""
+    tmpl = cv2.cvtColor(template, cv2.COLOR_RGB2GRAY)
+    if tmpl.std() < 4:
+        return 0.0, (0, 0)
+    gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
+    result = cv2.matchTemplate(gray, tmpl, cv2.TM_CCOEFF_NORMED)
+    _, peak, _, (x, y) = cv2.minMaxLoc(result)
+    h, w = tmpl.shape
+    result[
+        max(0, y - h // 2) : y + h // 2 + 1, max(0, x - w // 2) : x + w // 2 + 1
+    ] = -1
+    if peak - result.max() < 0.05:
+        return 0.0, (x, y)
+    return peak, (x, y)
 
 
 def op_tracked_overlay(
@@ -205,23 +238,17 @@ def op_tracked_overlay(
         t = (offset + index) / max(fps, 1e-6)
         confidence = 1.0
         if mode == "template" and template is not None:
-            gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
-            tmpl = cv2.cvtColor(template, cv2.COLOR_RGB2GRAY)
-            if gray.shape[0] < tmpl.shape[0] or gray.shape[1] < tmpl.shape[1]:
-                cx, cy = w / 2, h / 2
-                confidence = 0.0
-            else:
-                result = cv2.matchTemplate(gray, tmpl, cv2.TM_CCOEFF_NORMED)
-                _, max_val, _, max_loc = cv2.minMaxLoc(result)
-                confidence = float(max_val)
-                cx = max_loc[0] + tmpl.shape[1] / 2
-                cy = max_loc[1] + tmpl.shape[0] / 2
+            confidence, (x, y) = _match(frame, template)
+            cx, cy = x + template.shape[1] / 2, y + template.shape[0] / 2
         else:
             pose = interpolate_keyframes(op.get("keyframes"), t)
             # If keyframes omit times spanning the shot, fall back to normalized x/y.
             cx = float(pose["x"]) * w if pose["x"] <= 1.5 else float(pose["x"])
             cy = float(pose["y"]) * h if pose["y"] <= 1.5 else float(pose["y"])
         confidences.append(confidence)
+        if confidence < 0.65 or not (0 <= cx < w and 0 <= cy < h):
+            out.append(frame)
+            continue
         centers.append((cx, cy))
         image = Image.fromarray(frame).convert("RGBA")
         glow = Image.new("RGBA", image.size, (0, 0, 0, 0))
@@ -255,7 +282,8 @@ def op_tracked_overlay(
             {"x": round(x, 2), "y": round(y, 2)}
             for x, y in centers[:: max(1, len(centers) // 8)]
         ],
-        "self_check": "pass" if (mode != "template" or mean_conf >= 0.35) else "warn",
+        "self_check": "pass" if len(centers) == len(frames) else "warn",
+        "skipped_frames": len(frames) - len(centers),
     }
     return out, report
 
@@ -490,9 +518,22 @@ def apply_post_ops(
             )
         probe = probe_video(movie)
         probe["path"] = str(dest)
+        for entry in reports:
+            entry["visual_review"] = "required"
+            if (
+                entry.get("zero_change_frames")
+                or entry.get("skipped_frames")
+                or entry.get("ocr") == "mismatch"
+            ):
+                entry["content_check"] = "warn"
+            else:
+                entry.setdefault("content_check", "unverified")
+            entry.setdefault("review_reasons", ["inspect_extension"])
         warnings = [r for r in reports if r.get("self_check") == "warn"]
         result = dict(
             ok=True,
+            visual_review="required",
+            content_warnings=[r["id"] for r in reports if r["content_check"] == "warn"],
             source=str(source),
             source_fps=source_fps,
             fps=fps,
@@ -521,33 +562,127 @@ def _count(frames, counter):
         yield frame
 
 
+def _ocr(image, text):
+    """Optional first-hit English transcription. Never infer a match from a painted box."""
+    command = shutil.which("tesseract")
+    if not command or not text.isascii():
+        return "unavailable"
+    enlarged = cv2.resize(image, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+    data = cv2.imencode(".png", cv2.cvtColor(enlarged, cv2.COLOR_RGB2GRAY))[1]
+    try:
+        result = subprocess.run(
+            [command, "stdin", "stdout", "--psm", "7"],
+            input=data.tobytes(),
+            timeout=5,
+            capture_output=True,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unavailable"
+    if result.returncode:
+        return "unavailable"
+    return (
+        "matched"
+        if result.stdout.decode(errors="replace").strip() == text
+        else "mismatch"
+    )
+
+
 def _transform(frames, op, fps, report):
     reference = None
     totals = {}
     centers = []
-    warn = False
+    warn = spill = False
+    reasons = set()
+    skipped = misses = 0
+    track = op.get("track", False) and op["type"] in {"recolor_mask", "patch_text"}
+    if track and not op.get("roi"):
+        raise PrevisError(
+            "Missing ROI",
+            "Tracked repair requires a first-frame ROI.",
+            status=422,
+            type_slug="invalid-op",
+        )
     for count, frame in enumerate(frames, 1):
+        active = op
         if op["type"] == "tracked_overlay":
             if reference is None:
                 reference = frame
             out, detail = op_tracked_overlay(
                 [frame], op, fps=fps, offset=count - 1, reference=reference
             )
+            skipped += detail["skipped_frames"]
             if len(centers) < 8:
                 centers.extend(detail["centers"])
+            reasons.add("inspect_alignment")
         else:
-            out, detail = OPS[op["type"]]([frame], op)
+            if track:
+                if reference is None:
+                    reference, _ = _template_from_roi(frame, op["roi"])
+                score, (x, y) = _match(frame, reference)
+                report["min_confidence"] = round(
+                    min(score, report.get("min_confidence", 1.0)), 4
+                )
+                if score < 0.65:
+                    skipped += 1
+                    reasons.add("lost_or_ambiguous_target")
+                    warn = True
+                    report.update(
+                        id=op["id"],
+                        type=op["type"],
+                        roi=op["roi"],
+                        frames=count,
+                        skipped_frames=skipped,
+                        self_check="warn",
+                        review_reasons=sorted(reasons),
+                    )
+                    yield frame
+                    continue
+                h, w = frame.shape[:2]
+                active = dict(
+                    op,
+                    roi=[x / w, y / h, reference.shape[1] / w, reference.shape[0] / h],
+                )
+            out, detail = OPS[op["type"]]([frame], active)
+            if op["type"] == "patch_text":
+                reasons.add("inspect_border_and_perspective")
+                if "ocr" not in report:
+                    report["ocr"] = _ocr(
+                        out[0][_roi_slice(frame.shape, active["roi"])], op["text"]
+                    )
+                if report["ocr"] != "matched":
+                    reasons.add("ocr_" + report["ocr"])
+                if not detail["fits"]:
+                    reasons.add("text_overflow")
+                if not detail["patched_pixel_ratio"]:
+                    reasons.add("unchanged_patch")
+            else:
+                reasons.add("inspect_mask_edges")
+                if not detail["changed_pixel_ratio"]:
+                    misses += 1
+                    reasons.add("no_visible_change")
+                spill |= detail["spill_warning"]
+                if spill:
+                    reasons.add("area_threshold_exceeded")
+            detail["roi"] = op.get("roi")
         report.update(detail)
+        if skipped:
+            reasons.add("lost_or_ambiguous_target")
         warn |= detail["self_check"] == "warn"
         for key in ("changed_pixel_ratio", "patched_pixel_ratio", "mean_confidence"):
             if key in detail:
                 totals[key] = totals.get(key, 0) + detail[key]
-                report[key] = round(totals[key] / count, 6)
+        for key, total in totals.items():
+            report[key] = round(total / count, 6)
         if centers:
             report["centers"] = centers
         if op["type"] == "recolor_mask":
-            report["spill_warning"] = warn
-        report.update(frames=count, self_check="warn" if warn else "pass")
+            report.update(spill_warning=spill, zero_change_frames=misses)
+        report.update(
+            frames=count,
+            skipped_frames=skipped,
+            review_reasons=sorted(reasons),
+            self_check="warn" if warn else "pass",
+        )
         yield out[0]
 
 
