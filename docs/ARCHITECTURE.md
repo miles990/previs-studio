@@ -1,182 +1,61 @@
-# Architecture
+# Previs Studio 0.2 · architecture
 
-`previs-studio` is a local-first pipeline for AI video. The expensive step — asking a generative model for pixels — sits *outside* the tool. Everything that can be decided, previewed, estimated, or repaired on the creator's machine stays local and free.
+## One project, two visual paths
 
-## The re-roll cost problem
+The v1.0 schema is additive. Existing actor and prop lists use the original Pillow storyboard path. A shot with `stage` uses the perspective set in [STAGE](STAGE.md). Each shot selects exactly one path. Both return RGB images through `render_frame`. The optional HUD is composited last. The browser calls this function on draft data, so the camera math, posing and lighting used to decide a cut also produce the encoded film. A JPEG preview can differ in compression and timing from H.264.
 
-A typical AI video miss is small: a visor is the wrong cyan, a sign reads `S4T-C0M`, a glow never landed, a shot ends eight frames early. Re-rolling the whole clip pays the per-second rate again and often changes unrelated motion.
-
-Three separations keep that cost from compounding:
-
-1. **Programmatic previs is free.** Staging, camera, beats, and labels are rendered from `project.yaml` with Pillow, NumPy, OpenCV, and ffmpeg. Creators iterate until the blocking is right *before* any paid job.
-2. **The production pack is platform-agnostic.** Keyframes, reference MP4s, structured prompts, and a cost table travel to Runway, Kling, Luma, a local model, or a future vendor. Rates live in YAML, not in a locked SDK. `previs-studio` never calls those APIs.
-3. **Post-production is frame-local.** Declarative ops rewrite only the pixels that are wrong. A spill self-check catches "I recolored the warm window too" before the change ships.
-
-The same `project.yaml` is the contract for the CLI, Web UI, MCP tools, and humans in git diffs.
-
-## Data flow
-
-```mermaid
-flowchart TB
-  subgraph source [Source of truth]
-    YAML["project.yaml schema 1.0"]
-    SCHEMA["project.schema.json"]
-    YAML --> SCHEMA
-  end
-
-  subgraph engines [Local engines]
-    PREVIS["previs.py<br/>2.5D renderer"]
-    PACK["pack.py<br/>prompts + costs"]
-    POST["post.py<br/>4 surgical ops"]
-  end
-
-  subgraph artifacts [Artifacts]
-    PMP4["output/previs.mp4"]
-    KEYS["output/keyframes/*.png"]
-    PACKDIR["output/pack/"]
-    POSTMP4["output/post.mp4"]
-    REPORT["output/post_report.json"]
-  end
-
-  YAML --> PREVIS --> PMP4
-  PREVIS --> KEYS
-  PMP4 --> PACK
-  KEYS --> PACK --> PACKDIR
-  PMP4 --> POST
-  YAML --> POST --> POSTMP4
-  POST --> REPORT
-```
-
-## Module map
+We chose one local Python renderer to keep headless use and interactive preview aligned. The stage has a fixed articulated character and set. It uses perspective projection, a two-link arm solver, shared shot events and a depth-buffered prop layer. There is no Blender dependency or general character importer. For a new set, provide the same time-to-RGB contract, add its authored fields to the schema, include its dependencies in the render key and verify both paths at identical times.
 
 ```mermaid
 flowchart LR
-  CLI["cli.py"] --> LIB
-  MCP["mcp_server.py"] --> LIB
-  WEB["serve.py + web/"] --> LIB
-  subgraph LIB [previs_studio]
-    SCH["schema.py"]
-    PRJ["project.py"]
-    PV["previs.py"]
-    PK["pack.py"]
-    PO["post.py"]
-    FF["ffmpeg_util.py"]
-    MAN["manifest.py"]
-    ERR["errors.py RFC 9457"]
-  end
-  PV --> FF
-  PO --> FF
+  UI[Director draft] -->|JSON| F[render_frame]
+  UI -->|validate and save| Y[project.yaml]
+  A[CLI and MCP] --> Y
+  Y --> V[Validated document]
+  V --> F
+  F --> S[Shot H.264 cache]
+  S --> C[Concat + sound]
+  C --> M[previs.mp4]
+  V --> P[HUD-free references + shot metadata]
+  P --> Z[production.zip]
+  M --> D[Streaming post]
+  I[Imported take] --> D
+  D --> R[post.mp4 + comparisons + diagnostics]
 ```
 
-| Module | Responsibility |
-| --- | --- |
-| `schema.py` | YAML load, JSON Schema Draft 2020-12, semantic checks (unique shot ids, beat/keyframe times, op shot refs) |
-| `previs.py` | Perspective/2.5D frames, camera interpolation, HUD, keyframe stills, H.264 mux |
-| `pack.py` | Copy stills/refs, emit prompts, `DIRECTOR_SHEET.md`, per-second estimates |
-| `post.py` | Decode frames, apply ops in order, remux, structured diagnostics |
-| `cli.py` | Subcommands, `--json`, problem details on failure |
-| `mcp_server.py` | Newline-delimited JSON-RPC stdio MCP |
-| `serve.py` | FastAPI + static studio UI |
+## State and decisions
 
-## Schema principles
+The browser keeps the draft, playhead, edit snapshots and pending demo flag. A direction proposal operates on a deep copy. The local grammar recognizes specific mood, lens, timing and yaw expressions. Unrecognized words in a mixed request are ignored. Verify the listed fields before acceptance. Each checkbox selects a field. Changing duration rescales beat and legacy motion times. The repair contact is recomputed from the accepted pause and length. Other shots stay intact. The server has no model key or external inference. A reasoning agent can propose broader edits through [MCP](AGENT_MCP.md) and file tools.
 
-- `schema_version: "1.0"` is required and constant. Agents must not invent fields; `additionalProperties: false` on the core objects keeps diffs honest.
-- Shots own duration, beats, camera (`static` / `pan` / `zoom` / `orbit`), actors, and props.
-- Actors and props share an entity shape: `kind`, optional label/color/text, `space` of `2.5d` or `3d`, and keyframed `x,y,scale,rotation,opacity`.
-- Production pack settings are a rate table, not a vendor client.
-- Post ops are data. Re-running `post` on the same YAML and source frames is the reproducibility story.
+The browser checks the original YAML against disk before saving. The server validates, copies the prior document into `.previs-studio/<filename>/history` and replaces the project using a sibling temporary file. History lists the most recent 20 copies. Older copies remain on disk. Single-process locking serializes Web saves and render jobs. This does not coordinate multiple servers, CLI processes or editors. Use one writer per project. Structured edits can remove YAML comments.
 
-## Previs rendering pipeline
+## Timing and reuse
 
-1. Load and validate `project.yaml`.
-2. For each shot, compute `round(duration * fps)` frames.
-3. Ease camera pose with a smoothstep. Pan translates, zoom scales, orbit adds lateral drift plus a gentle breathe.
-4. Draw a lighting-aware sky/ground (`dawn` `day` `dusk` `night` `studio`) and a perspective ground grid.
-5. Sort actors and props by `y` (painter's order). Interpolate keyframes, apply depth scale `0.72 + 0.45*y`, then camera zoom/pan.
-6. Draw named 2.5D puppets (`robot`, `human`, `dish`, `sign`, `crate`, `creature`, `custom`).
-7. Optional director HUD: shot id, SMPTE-like timecode, current beat, camera move, beat ticks.
-8. Pipe raw RGB frames to ffmpeg (`libx264`, `yuv420p`, `+faststart`).
-9. Write beat/start/end PNG keyframes and per-shot MP4s.
+Each shot owns max(1, round(duration × fps)) frames. Local time is frame index divided by fps. The cumulative frame offset drives HUD timecode and score boundaries. Beat stills use the first sample at or after the beat, clamped to the last encoded frame. Budget calculations use authored seconds. Keep beat spacing at least one frame and use even pixel dimensions for H.264 4:2:0.
 
-`3d` in v0.1 is a staging label for the production pack (the prompt can say the actor is volumetric). The local previs remains a 2.5D puppet stage so it stays instant and dependency-light.
+The project fingerprint hashes canonical JSON of engine revision, output including effective HUD, shared assets, scene and shots. Provider prices and post operations are independent. The per-shot key excludes recorded sound and adds the global start frame when the HUD shows timecode. The renderer verifies each reusable clip's SHA-256 and stream-copies ordered clips using FFmpeg concat. The full timeline is muxed with a score when applicable. Isolated shots are silent. Keyframes are recreated on explicit render. A changed rate table can reuse visuals.
 
-## Production pack
+Pack and post share the source check. The report must match the current project, full MP4, stills and individual clips. On a miss the renderer uses valid shot entries. An interrupted render may leave a mix of file generations, so use the validated entry points. Digests detect accidental changes, not malicious edits. After changing pixel generation code bump the engine key. Delete derived output to force a fresh render after environment or font changes.
 
-`pack` will render previs if `output/previs.mp4` is missing. It then:
+## Handoff
 
-- Copies keyframes and reference clips
-- Writes per-shot JSON/TXT prompts built from title, camera, lighting, actors, props, and beats
-- Writes `production_pack.json` with `paid_api_calls: 0`
-- Writes `DIRECTOR_SHEET.md`
-- Computes `estimated_usd = timeline_seconds * takes_per_shot * usd_per_second` for every provider row
+Share `output/production.zip`. It contains an allowlist of the current director sheet, storyboard PDF, prompt files, images and clean references. Older files in the working directory are excluded. Resolve paths relative to extracted `production_pack.json`. Each shot contains first/last, reference and motion. Read assets, scene, continuity and costs at the root. Source audio cues and embedded props may be private. Review them before sharing. Example provider prices are illustrative. The estimate is duration × takes × rate without vendor billing minimums. No funds are spent or recorded as actual charges.
 
-Change the rate table when a vendor changes price. Do not add vendor SDKs to this package.
+A director HUD render remains in output. When enabled, pack obtains a separate clean render under output/clean. The film is never submitted to a generator. External takes enter via post.source. See [POST](POST.md) for streaming, timebase conversion, registration, audio and confidence limits. Pixel equality outside a mask is measured before lossy encoding. Read content warnings separately from mechanical self_check. Approval remains a human decision.
 
-## Post-production mechanics
+## Web contract
 
-Source frames come from `post.source` (`previs` or a path to a generated clip). Frames are split by shot duration, ops run in listed order, shots are concatenated, ffmpeg remuxes H.264.
+Use a private loopback server. The project directory, local footage and YAML must be trusted. There is no authentication. FastAPI serves an OpenAPI document at /openapi.json. Domain exceptions use RFC 9457. HTTP and request validation errors may use FastAPI detail fields.
 
-### `recolor_mask` and spill math
+|Route|Request and response|
+|---|---|
+|GET /api/project, /api/relay, /api/history|Saved text and validation, packaged demo document, previous YAML copies|
+|POST /api/parse, /api/dump|yaml to project plus continuity, project to YAML|
+|POST /api/frame|project, index, t in shot seconds, optional repair flag → JPEG|
+|POST /api/direct|project, index, text → proposal with changes and fields|
+|POST /api/import|Multipart file → generated project-relative source under imports|
+|PUT /api/project|Validated yaml → saved report|
+|POST /api/previs, /api/post, /api/pack|Synchronous jobs using the saved file|
+|GET /api/status, /media/*, /api/download|Last disk results, output files, last built ZIP|
 
-For each frame:
-
-1. Convert RGB → BGR → HSV (OpenCV H is 0–179).
-2. `mask = inRange(hsv, hsv_low, hsv_high)`.
-3. If `roi` is set (`[x, y, w, h]` normalized), AND the mask with that rectangle.
-4. Morphological open with a 3×3 kernel to drop speckles.
-5. Write `target_hsv` hue/sat on masked pixels; keep value unless `preserve_value: false`.
-6. Count pixels whose RGB L1 delta exceeds 12.
-
-\[
-\text{changed\_pixel\_ratio} = \frac{\sum \mathbf{1}[\Delta RGB > 12]}{N_{\text{pixels}} \cdot N_{\text{frames}}}
-\]
-
-`spill_warning` is true when `changed_pixel_ratio > max_area_ratio`. Warm dusk windows and horizon glow often share hue with "fix the jacket" ranges; the ratio is the agent-visible alarm.
-
-### `patch_text`
-
-ROI is optionally Telea-inpainted, then covered with `fill`, then crisp TrueType text is drawn centered. The report includes `patched_pixel_ratio`.
-
-### `tracked_overlay`
-
-- `keyframed`: interpolate normalized centers from YAML.
-- `template`: crop the first-frame ROI and `matchTemplate` (`TM_CCOEFF_NORMED`) on later frames.
-
-A glow, ring, or crosshair is alpha-composited at the track center. Template mode warns when mean confidence `< 0.35`.
-
-### `extend_shot`
-
-Append `round(seconds * fps)` frames from the last frame:
-
-- `hold`: duplicate
-- `pan_zoom`: Ken Burns crop toward `zoom_to`
-- optional `particles` / `glow` overlay
-
-## ffmpeg muxing
-
-Both previs and post write raw `rgb24` frames to ffmpeg stdin. Output is silent H.264 — previs is a blocking tool, not a sound mix. Probe with ffprobe for codec, size, and duration.
-
-## Interop with video-gif-studio and other tools
-
-Composition is files and CLI, not a shared runtime:
-
-```bash
-previs-studio post examples/satellite-robot/project.yaml --json
-# then, in a video-gif-studio checkout:
-#   scripts/vgs.py make examples/satellite-robot/output/post.mp4 --out ./gif-run
-```
-
-Keep `project.yaml` as previs truth. Let `video-gif-studio` own GIF/APNG/sprite palettes, timeline assembly, and its own QA. Either tool can consume the other's MP4/PNG outputs.
-
-## Error contract
-
-Domain failures raise `PrevisError` and serialize as RFC 9457 Problem Details (`type`, `title`, `status`, `detail`, optional `instance` and `errors`). CLI `--json`, MCP `isError` payloads, and Web UI `application/problem+json` share that shape.
-
-## What v0.1 deliberately leaves out
-
-- Paid vendor clients
-- Audio mixing
-- Node-graph compositing
-- Multi-user collaboration servers
-
-Those belong in adjacent tools. This package stays a local, inspectable, diffable studio.
+Review disk outputs after rebuilding. Status files may represent an earlier revision. External browser preview seeks by timestamp. VFR takes can differ at boundaries from FFmpeg's CFR conversion. Normalize takes to the project rate before critical frame selection.
