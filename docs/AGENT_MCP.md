@@ -160,3 +160,5 @@ The six existing tool names remain stable. Pass `{"directory":"./film","relay":t
 Compare proposal.shot with the original. Apply accepted changes with the host file editor and validate again. Keep contact beats aligned with the [stage event](STAGE.md). Existing browser drafts need a reload after file edits. The grammar is deterministic. A host agent can reason about broader requests, generate YAML and inspect emitted frames. MCP provides no paid model or unrestricted project writer.
 
 Inspect render_previs.reused and the actual MP4. Share the archive returned by build_production_pack after reviewing embedded assets and audio. Check apply_post_ops.visual_review, content_warnings, per-operation review_reasons and shot comparison images. A mechanical pass alone cannot establish visual success. See [repair semantics](POST.md).
+
+See [local AI setup](DIRECTOR.md#optional-local-ai) for optional ai: requests. Proposal fields are bounded and must still be reviewed.

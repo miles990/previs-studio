@@ -10,6 +10,9 @@ def direct(project, index, text):
     proposed = deepcopy(project)
     shot = proposed["shots"][index]
     stage = shot.get("stage")
+    if text.strip().lower().startswith("ai:"):
+        from .local_direction import interpret
+        text = interpret(stage, text.split(":", 1)[1].strip())
     text = text.lower()
     changes = []
     fields = []

@@ -715,6 +715,7 @@ $("command").onsubmit = async (e) => {
   stop();
   const rev = revision,
     i = index;
+  status("Preparing a local proposal…");
   const draft = await request("direct", {
     project,
     index,
@@ -722,6 +723,7 @@ $("command").onsubmit = async (e) => {
   });
   if (rev !== revision || i !== index)
     return status("Shot changed. Preview again.", true);
+  status("Review the selected adjustments before applying.");
   const el = dialog("Director · " + shot().id);
   const checks = draft.changes.map((change) => {
     const label = element(el, "label", "");

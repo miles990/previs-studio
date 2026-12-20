@@ -31,3 +31,15 @@ Use `--chrome /path/to/chromium` to select an existing executable. The smoke tes
 ## Dialogue and cues
 
 Use **Audio · shot mix** to add up to eight local files per shot. The browser decodes at 24 kHz, averages channels, trims to the shot length and embeds signed 16-bit little-endian mono PCM as base64 in `shots[].audio[].pcm`. Adjust Start in local seconds and linear Gain (0 to 2). The film mix adds overlapping samples, clips to full scale and stops each cue at the cut. Reduce gain if you hear distortion. Monitor audio on the full export. Isolated shot references are silent. The YAML, history and production ZIP include your recorded sound. Review these before sharing.
+
+## Optional local AI
+
+Prefix a stage direction with `ai:` to interpret free text. Only the selected stage parameters and request are sent to a local model. For example, try `ai: 讓它看起來更怕失敗，碰到前再多等一會，保持鏡位完全不動`. Review every checked change. The interpreter recognizes several explicit Chinese and English camera and timing locks. It cannot guarantee all paraphrases. Uncheck a change to preview the remaining proposal before applying it.
+
+The default adapter posts JSON to an existing OpenAI-compatible server at 127.0.0.1 on port 8800 using model main. Set PREVIS_LOCAL_PORT and PREVIS_LOCAL_MODEL in the launching environment to customize. No redirects, cloud fallback or automatic server setup. A model must support JSON object responses. Alternatively set PREVIS_LOCAL_CLI to the absolute path of a trusted local-only command that accepts `-m main --json -t 256 -s SYSTEM` and reads JSON from stdin. This overrides HTTP. Verify its routing before use. On the configured Mac mini use
+
+```sh
+PREVIS_LOCAL_CLI="$(command -v llm)" previs-studio serve --project first-cut/project.yaml
+```
+
+The model cannot supply file paths or executable commands. Only cut, lens, yaw and repair pause are accepted. Unknown or out-of-range fields reject the proposal. For predictable changes omit the prefix and use the local grammar. The MCP validate_project direction argument accepts the same prefix with the same launch environment.

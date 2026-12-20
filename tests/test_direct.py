@@ -30,3 +30,21 @@ def test_history_and_import(mini_project):
     assert client.post("/api/frame", json={"project": relay, "repair": True}).content.startswith(b"\xff\xd8")
     assert client.put("/api/project", json=yaml).is_success
     assert client.get("/api/history").json()["versions"][0]["yaml"] == old
+
+
+def test_local_model_is_bounded_and_camera_lock_wins(monkeypatch):
+    from previs_studio.local_direction import grammar
+    import pytest
+    import subprocess
+    from types import SimpleNamespace
+    monkeypatch.setenv("PREVIS_LOCAL_CLI", "/trusted/local")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: SimpleNamespace(
+        stdout='{"cut":"tense","pause":1.1,"yaw":12}'))
+    client = TestClient(create_app())
+    data = client.get("/api/relay").json()
+    proposal = client.post("/api/direct", json=dict(
+        index=2, project=data, text="ai: 讓它有點害怕，保持鏡位完全不動")).json()
+    assert proposal["fields"] == ["pause"]
+    for invalid in ({"lens": -1}, {"path":"new"}, {"yaw":True}, {"pause":float("nan")}):
+        with pytest.raises(ValueError):
+            grammar(invalid, {})
