@@ -1,0 +1,99 @@
+:root {
+  --bg: #0c1017;
+  --panel: #151b26;
+  --line: #2a3446;
+  --ink: #f4efe6;
+  --muted: #9aa6b8;
+  --accent: #00e5ff;
+  --warm: #e08a3c;
+  --ok: #7cffb2;
+  --warn: #ffb020;
+  --bad: #ff6b6b;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); min-height: 100%; }
+body { background-image: radial-gradient(1200px 500px at 10% -10%, #1b2744 0%, transparent 55%); }
+
+.topbar, .layout, .onboard-card { width: min(1280px, calc(100% - 32px)); margin: 0 auto; }
+.topbar {
+  display: flex; justify-content: space-between; align-items: end; gap: 16px;
+  padding: 28px 0 12px;
+}
+.eyebrow { margin: 0; letter-spacing: 0.16em; text-transform: uppercase; color: var(--warm); font-size: 11px; }
+h1, h2 { margin: 0; font-weight: 650; }
+h1 { font-size: 28px; }
+h2 { font-size: 16px; }
+.top-actions, .actions, .panel-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.panel-head { justify-content: space-between; margin-bottom: 10px; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr);
+  gap: 16px;
+  padding-bottom: 40px;
+}
+.panel {
+  min-width: 0;
+  background: color-mix(in srgb, var(--panel) 92%, black);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+textarea {
+  width: 100%; min-height: 68vh; resize: vertical;
+  background: #0b0f16; color: #d7e2f2; border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+button {
+  background: #222b3b; color: var(--ink); border: 1px solid var(--line);
+  border-radius: 999px; padding: 8px 14px; cursor: pointer;
+}
+button.primary, #onboard-dismiss { background: var(--warm); color: #1a1208; border-color: transparent; font-weight: 650; }
+button:disabled { opacity: 0.55; cursor: wait; }
+.muted { color: var(--muted); font-size: 13px; }
+.pill {
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 12px; color: var(--accent);
+}
+.pill.warn { color: var(--warn); border-color: var(--warn); }
+.pill.pass { color: var(--ok); border-color: var(--ok); }
+.errors {
+  white-space: pre-wrap; background: #2a1515; color: #ffd0d0; padding: 10px; border-radius: 10px; font-size: 12px;
+}
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin: 16px 0; }
+figure { margin: 0; min-width: 0; }
+figcaption { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+video { display: block; width: 100%; max-width: 100%; height: auto; background: #000; border-radius: 12px; min-height: 140px; }
+.keys { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; max-width: 100%; }
+.keys img { height: 54px; width: auto; flex: 0 0 auto; border-radius: 6px; border: 1px solid var(--line); }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.badge {
+  border-radius: 10px; padding: 8px 10px; background: #101722; border: 1px solid var(--line); font-size: 12px;
+}
+.badge.pass { border-color: #2f6d4d; }
+.badge.warn { border-color: var(--warn); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+td:nth-child(n+2), th:nth-child(n+2) { text-align: right; }
+
+.onboard {
+  position: fixed; inset: 0; background: rgba(6, 8, 12, 0.72);
+  display: grid; place-items: center; z-index: 20; padding: 16px;
+}
+.onboard-card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 24px; max-width: 520px;
+}
+.onboard-card ol { padding-left: 18px; color: var(--muted); }
+.onboard-card li { margin: 8px 0; }
+.onboard[hidden] { display: none; }
+
+@media (max-width: 900px) {
+  .layout, .compare { grid-template-columns: minmax(0, 1fr); }
+  textarea { min-height: 42vh; }
+  .topbar { align-items: start; flex-direction: column; }
+  .topbar, .layout, .onboard-card { width: min(1280px, calc(100% - 20px)); }
+}

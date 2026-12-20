@@ -1,0 +1,199 @@
+schema_version: "1.0"
+project:
+  id: satellite-robot
+  title: Satellite Dish Repair at Dusk
+  description: A small repair robot crosses a ridge at dusk, reads a weathered service sign, reseats a satellite feed, and holds on the dish as the sky cools.
+  created: "2026-01-01"
+output:
+  width: 960
+  height: 540
+  fps: 24
+  director_hud: true
+scene:
+  lighting: dusk
+  palette:
+    sky: "#1B2744"
+    horizon: "#E08A3C"
+    ground: "#2A2218"
+    accent: "#00E5FF"
+    fill: "#C45C26"
+    ink: "#F4EFE6"
+shots:
+  - id: S01
+    title: Ridge approach
+    duration: 3.0
+    prompt: Wide dusk shot, small robot walks toward a satellite dish on a dry ridge.
+    camera:
+      move: pan
+      from: {x: -28, y: 0, zoom: 1.0}
+      to: {x: 22, y: 0, zoom: 1.04}
+    beats:
+      - {t: 0.0, label: Ridge wide}
+      - {t: 1.5, label: Robot enters}
+    actors:
+      - id: bot
+        kind: robot
+        label: Repair Bot
+        color: "#B7C3CE"
+        accent: "#00E5FF"
+        space: "2.5d"
+        keyframes:
+          - {t: 0.0, x: 0.16, y: 0.74, scale: 0.95}
+          - {t: 3.0, x: 0.38, y: 0.72, scale: 1.05}
+    props:
+      - id: dish
+        kind: dish
+        label: Sat Dish
+        color: "#C5CED8"
+        accent: "#E08A3C"
+        space: "2.5d"
+        keyframes:
+          - {t: 0.0, x: 0.72, y: 0.70, scale: 1.15}
+          - {t: 3.0, x: 0.70, y: 0.70, scale: 1.18}
+  - id: S02
+    title: Service sign
+    duration: 2.5
+    prompt: Medium shot of a weathered service sign beside the dish path. Keep lettering readable.
+    camera:
+      move: zoom
+      from: {x: 0, y: 0, zoom: 1.0}
+      to: {x: 0, y: 0, zoom: 1.18}
+    beats:
+      - {t: 0.0, label: Sign insert}
+      - {t: 1.4, label: Bot reads}
+    actors:
+      - id: bot
+        kind: robot
+        label: Repair Bot
+        color: "#B7C3CE"
+        accent: "#00E5FF"
+        keyframes:
+          - {t: 0.0, x: 0.28, y: 0.76, scale: 1.1}
+          - {t: 2.5, x: 0.34, y: 0.75, scale: 1.12}
+    props:
+      - id: sign
+        kind: sign
+        label: Service
+        text: "S4T-C0M"
+        color: "#3A2A1C"
+        accent: "#E08A3C"
+        keyframes:
+          - {t: 0.0, x: 0.68, y: 0.70, scale: 1.2}
+      - id: dish
+        kind: dish
+        label: Sat Dish
+        color: "#C5CED8"
+        accent: "#E08A3C"
+        keyframes:
+          - {t: 0.0, x: 0.86, y: 0.68, scale: 0.9}
+  - id: S03
+    title: Feed reseat
+    duration: 3.0
+    prompt: Close-medium orbit as the robot lifts a glowing tool to the dish feed.
+    camera:
+      move: orbit
+      from: {x: -16, y: 0, zoom: 1.05}
+      to: {x: 20, y: 0, zoom: 1.16}
+    beats:
+      - {t: 0.0, label: Tool up}
+      - {t: 1.6, label: Contact}
+      - {t: 2.6, label: Seat}
+    actors:
+      - id: bot
+        kind: robot
+        label: Repair Bot
+        color: "#B7C3CE"
+        accent: "#00E5FF"
+        space: "3d"
+        keyframes:
+          - {t: 0.0, x: 0.40, y: 0.76, scale: 1.2}
+          - {t: 3.0, x: 0.52, y: 0.74, scale: 1.25}
+    props:
+      - id: dish
+        kind: dish
+        label: Sat Dish
+        color: "#C5CED8"
+        accent: "#E08A3C"
+        keyframes:
+          - {t: 0.0, x: 0.70, y: 0.68, scale: 1.25}
+  - id: S04
+    title: Hold on dish
+    duration: 2.5
+    prompt: Static hold on the repaired dish while the robot steps back into dusk haze.
+    camera:
+      move: static
+      from: {x: 0, y: 0, zoom: 1.08}
+    beats:
+      - {t: 0.0, label: Repair done}
+      - {t: 1.5, label: Step back}
+    actors:
+      - id: bot
+        kind: robot
+        label: Repair Bot
+        color: "#B7C3CE"
+        accent: "#00E5FF"
+        keyframes:
+          - {t: 0.0, x: 0.46, y: 0.74, scale: 1.1}
+          - {t: 2.5, x: 0.30, y: 0.76, scale: 1.0}
+    props:
+      - id: dish
+        kind: dish
+        label: Sat Dish
+        color: "#C5CED8"
+        accent: "#E08A3C"
+        keyframes:
+          - {t: 0.0, x: 0.68, y: 0.68, scale: 1.22}
+production_pack:
+  takes_per_shot: 2
+  default_provider: studio-mid
+  providers:
+    - id: studio-low
+      name: Example low
+      usd_per_second: 0.03
+      notes: Sample rate for local estimates only.
+    - id: studio-mid
+      name: Example mid
+      usd_per_second: 0.07
+      notes: Sample rate for local estimates only.
+    - id: studio-high
+      name: Example high
+      usd_per_second: 0.15
+      notes: Sample rate for local estimates only.
+post:
+  source: previs
+  ops:
+    - id: recolor-visor
+      type: recolor_mask
+      shot: S01
+      hsv_low: [80, 80, 80]
+      hsv_high: [100, 255, 255]
+      target_hsv: [18, 200, 255]
+      roi: [0.05, 0.35, 0.55, 0.50]
+      max_area_ratio: 0.08
+      preserve_value: true
+    - id: patch-sign
+      type: patch_text
+      shot: S02
+      roi: [0.58, 0.47, 0.20, 0.15]
+      text: "SATCOM-7"
+      fill: "#3A2A1C"
+      color: "#F4EFE6"
+      font_size: 26
+      inpaint: true
+    - id: track-tool-glow
+      type: tracked_overlay
+      shot: S03
+      mode: keyframed
+      overlay: glow
+      color: "#7CFFB2"
+      radius: 16
+      keyframes:
+        - {t: 0.0, x: 0.46, y: 0.52}
+        - {t: 3.0, x: 0.58, y: 0.48}
+    - id: extend-hold
+      type: extend_shot
+      shot: S04
+      seconds: 1.25
+      mode: pan_zoom
+      zoom_to: 1.14
+      overlay: particles

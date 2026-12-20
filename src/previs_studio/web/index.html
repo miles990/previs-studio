@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>previs-studio</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231B2744'/><circle cx='16' cy='16' r='7' fill='%2300E5FF'/></svg>" />
+  </head>
+  <body>
+    <div id="onboard" class="onboard" hidden>
+      <div class="onboard-card">
+        <p class="eyebrow">30-second start</p>
+        <h2>Block it locally before you spend.</h2>
+        <ol>
+          <li><strong>Edit</strong> the single <code>project.yaml</code> on the left. Validation runs as you type.</li>
+          <li><strong>Render Previs</strong> for a free animated storyboard.</li>
+          <li><strong>Build Pack</strong> for prompts, keyframes, and per-second cost estimates.</li>
+          <li><strong>Run Post</strong> to patch small defects and read the spill self-check.</li>
+        </ol>
+        <button id="onboard-dismiss" type="button">Open the studio</button>
+      </div>
+    </div>
+
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">local-first video</p>
+        <h1>previs-studio</h1>
+      </div>
+      <div class="top-actions">
+        <span id="schema-pill" class="pill">schema —</span>
+        <button id="btn-validate" type="button">Validate</button>
+        <button id="btn-save" type="button">Save YAML</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="panel editor-panel">
+        <div class="panel-head">
+          <h2>project.yaml</h2>
+          <span id="validate-status" class="muted">Waiting for project…</span>
+        </div>
+        <textarea id="yaml" spellcheck="false" aria-label="project.yaml editor"></textarea>
+        <pre id="errors" class="errors" hidden></pre>
+      </section>
+
+      <section class="panel stage-panel">
+        <div class="actions">
+          <button id="btn-previs" class="primary" type="button">Render Previs</button>
+          <button id="btn-pack" type="button">Build Pack</button>
+          <button id="btn-post" type="button">Run Post</button>
+        </div>
+        <p id="job-status" class="muted">Idle. Previs, pack, and post all run on this machine.</p>
+
+        <div class="compare">
+          <figure>
+            <figcaption>Previs</figcaption>
+            <video id="previs-video" controls playsinline></video>
+            <div id="previs-keys" class="keys"></div>
+          </figure>
+          <figure>
+            <figcaption>Post</figcaption>
+            <video id="post-video" controls playsinline></video>
+            <div id="post-keys" class="keys"></div>
+          </figure>
+        </div>
+
+        <div class="panel-head">
+          <h2>Self-check</h2>
+          <span id="self-check" class="pill">no post yet</span>
+        </div>
+        <div id="badges" class="badges"></div>
+
+        <div class="panel-head">
+          <h2>Cost estimates</h2>
+          <span class="muted">from project.yaml rate tables · no paid API calls</span>
+        </div>
+        <div class="table-wrap">
+          <table id="cost-table">
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>USD / s</th>
+                <th>Takes</th>
+                <th>Billed s</th>
+                <th>Estimate</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
