@@ -40,8 +40,11 @@ Answer only JSON with Traditional Chinese text. Design an emotionally specific o
 pursuit, surprising reveal and resolution. Use precise sensory actions and no preamble.
 Shape: {"title":"短片名","hero_name":"暱稱","hero":"fox","color":"#FA7733",
 "place":"moon","subject":"earth","shots":[{"title":"鏡名","caption":"一句旁白",
-"action":"enter","mood":"lonely","zoom":0.9}]}.
-Use exactly count shots. The action order must match the provided actions array.
+"action":"enter","mood":"lonely","zoom":0.9,"camera":"pull","seconds":4}]}.
+Use exactly count shots. Adapt suggested actions to the brief. Include discover exactly once.
+Before discover use enter or search, afterwards celebrate or rest. Choose camera
+locked, push, pull or auto for each shot. Vary integer seconds by dramatic beat,
+at least two per shot, summing to total_seconds. Allow time for each line.
 Match narration to visible animation: enter walks into frame, search looks around at
 a distant glimmer but cannot see the subject yet, discover sees the rising subject
 and reaches, celebrate jumps, rest smiles under the subject. No extra props, no
@@ -99,7 +102,8 @@ def plan(prompt, duration=0, engine="auto"):
                     brief=prompt,
                     count=count,
                     max_chars=max_chars,
-                    actions=[ACTIONS[j] for j in indices],
+                    total_seconds=total,
+                    suggested_actions=[ACTIONS[j] for j in indices],
                 ),
                 1650,
             )
@@ -186,6 +190,17 @@ Use only oval, triangle or box. x and y are top-left. No prose.""",
         output=dict(width=960, height=540, fps=24, director_hud=False),
         shots=[],
     )
+    items = model.get("shots", [])
+    proposed = [shot.get("action") for shot in items]
+    if proposed.count("discover") == 1:
+        reveal = proposed.index("discover")
+        if all(a in ("enter", "search") for a in proposed[:reveal]) and all(
+            a in ("celebrate", "rest") for a in proposed[reveal + 1 :]
+        ):
+            indices = [ACTIONS.index(a) for a in proposed]
+    durations = [shot.get("seconds") for shot in items]
+    if not all(type(d) is int and d >= 2 for d in durations) or sum(durations) != total:
+        durations = [total // count + int(i < total % count) for i in range(count)]
     for i, j in enumerate(indices):
         item = model["shots"][i] if model else {}
         zoom = item.get("zoom")
@@ -196,6 +211,9 @@ Use only oval, triangle or box. x and y are top-left. No prose.""",
             hero_name=name,
             color=color,
             action=ACTIONS[j],
+            camera=value(
+                item.get("camera"), ("auto", "push", "pull", "locked"), "auto"
+            ),
             mood=value(
                 item.get("mood"), MOODS, ["lonely", "tense", "warm", "warm", "warm"][j]
             ),
@@ -213,7 +231,7 @@ Use only oval, triangle or box. x and y are top-left. No prose.""",
         project["shots"].append(
             dict(
                 id=f"S{i + 1:02}",
-                duration=total // count + int(i < total % count),
+                duration=durations[i],
                 title=str(
                     item.get("title") or ["出發", "尋找", "相遇", "回應", "歸途"][j]
                 )[:36],

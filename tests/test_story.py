@@ -79,3 +79,27 @@ def test_cli_and_mcp_share_story(tmp_path):
     assert load_project(tmp_path / "mcp/project.yaml") == load_project(
         tmp_path / "cli/project.yaml"
     )
+
+
+def test_directed_pacing_and_continuity(monkeypatch):
+    shots = [
+        dict(action=a, camera=c, seconds=d, caption="聽見了")
+        for a, c, d in [
+            ("search", "push", 3),
+            ("discover", "locked", 6),
+            ("celebrate", "pull", 3),
+        ]
+    ]
+    monkeypatch.setattr(
+        "previs_studio.story.local_json", lambda *args: dict(hero="fox", shots=shots)
+    )
+    film = plan("小狐狸", 12, "local")[0]["shots"]
+    assert [s["duration"] for s in film] == [3, 6, 3]
+    assert (
+        film[0]["story"]["action"] == "search"
+        and film[1]["story"]["camera"] == "locked"
+    )
+    shots[-1].update(seconds=200, action="search")
+    film = plan("小狐狸", 12, "local")[0]["shots"]
+    assert [s["duration"] for s in film] == [4, 4, 4]
+    assert film[-1]["story"]["action"] == "rest"
