@@ -609,6 +609,9 @@ function draggable(c) {
     };
   };
 }
+function regionCenter([x,y,w,h]) {
+  return [x+w/2,y+h/2];
+}
 function repairPanel(el, field) {
   element(el, "h2", "Source");
   element(el, "p", project.post?.source || "previs");
@@ -657,6 +660,12 @@ function repairPanel(el, field) {
     button(el, "＋ Track text patch", () =>
       add({ type: "patch_text", track: true, text: "RELAY" }),
     );
+    button(el, "＋ 旋轉傳送門", () =>
+      add({type:"tracked_overlay", mode:"keyframed", overlay:"portal"}));
+    button(el, "＋ 橘色轉藍色", () =>
+      add({type:"recolor_mask", hsv_low:[4,80,60], hsv_high:[28,255,255], target_hsv:[108,215,255]}));
+    button(el, "＋ 尾格延長並發射光束", () =>
+      add({type:"extend_shot", mode:"hold", seconds:2, overlay:"beams", origins:[regionCenter(roi)]}));
     button(el, "＋ Track glow", () =>
       add({ type: "tracked_overlay", mode: "template", overlay: "glow" }),
     );
@@ -676,7 +685,22 @@ function repairPanel(el, field) {
         field(k, op[k].join(","), (v) => (op[k] = v.split(",").map(Number)), {
           pattern: "[0-9]{1,3},[0-9]{1,3},[0-9]{1,3}",
         });
-    if (roi && op.roi)
+    if (op.type === "recolor_mask") {
+      if (roi) button(el, "保護此區", () => commit(() => {
+        (op.exclude ??= []).push(roi);
+        roi = null;
+      }));
+      if (op.exclude?.length) button(el, "清除保護區（"+op.exclude.length+"）", () =>
+        commit(() => {op.exclude = [];}));
+    }
+    if (op.overlay === "beams") {
+      field("延長秒數",op.seconds,v=>op.seconds=Number(v),{type:"number",min:0.1,max:30,step:0.1});
+      if (roi) button(el, "新增光束起點", () => commit(() => {
+        (op.origins ??= []).push(regionCenter(roi));
+        roi = null;
+      }));
+    }
+    if (roi && op.roi && op.type !== "extend_shot")
       button(el, "Replace region", () =>
         commit(() => {
           op.roi = roi;

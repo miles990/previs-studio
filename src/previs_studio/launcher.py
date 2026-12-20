@@ -14,11 +14,17 @@ import uvicorn
 def discover_model():
     """Use the known local CLI only when the user has configured it."""
     cli = Path.home() / ".local/bin/llm"
-    config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "macmini-setup/llm.env"
+    config = (
+        Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        / "macmini-setup/llm.env"
+    )
     if cli.is_file() and os.access(cli, os.X_OK) and config.is_file():
         import re
-        if re.search(r"""(?m)^(?:export )?LLM_BASE_URL=['"]?http://127\.0\.0\.1:8800/v1/?['"]?\s*$""",
-                     config.read_text()):
+
+        if re.search(
+            r"""(?m)^(?:export )?LLM_BASE_URL=['"]?http://127\.0\.0\.1:8800/v1/?['"]?\s*$""",
+            config.read_text(),
+        ):
             os.environ.setdefault("PREVIS_LOCAL_CLI", str(cli))
 
 
@@ -36,18 +42,23 @@ def launch(app, sock, desktop=False, open_browser=True):
 
     @app.middleware("http")
     async def local_only(request, call_next):
-        if request.headers.get("host") != host or request.headers.get("origin", origin) != origin:
+        if (
+            request.headers.get("host") != host
+            or request.headers.get("origin", origin) != origin
+        ):
             return PlainTextResponse("僅接受工作室本機頁面", status_code=403)
         return await call_next(request)
 
-    server = uvicorn.Server(uvicorn.Config(app, proxy_headers=False, log_level="warning"))
+    server = uvicorn.Server(
+        uvicorn.Config(app, proxy_headers=False, log_level="warning")
+    )
     parent = os.getppid()
 
     def announce():
         while not server.started:
             if server.should_exit:
                 return
-            time.sleep(.05)
+            time.sleep(0.05)
         print(origin + "/", flush=True)
         if open_browser:
             webbrowser.open(origin + "/")
@@ -64,14 +75,18 @@ def main():
     from .library import create_library
 
     parser = argparse.ArgumentParser(description="Previs Studio 桌面工作室")
-    parser.add_argument("--root", type=Path, default=Path.home() / "Movies/Previs Studio")
+    parser.add_argument(
+        "--root", type=Path, default=Path.home() / "Movies/Previs Studio"
+    )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.root.mkdir(parents=True, exist_ok=True)
     discover_model()
     with local_socket() as sock:
-        launch(create_library(args.root.resolve()), sock, args.desktop, not args.no_browser)
+        launch(
+            create_library(args.root.resolve()), sock, args.desktop, not args.no_browser
+        )
 
 
 if __name__ == "__main__":
