@@ -2,6 +2,17 @@
 
 from __future__ import annotations
 
+import io
+import shutil
+import uuid
+import yaml
+from fastapi import UploadFile
+from .continuity import notes
+from .direct import direct
+from .ffmpeg_util import probe_video
+from .paths import contained_path
+from .previs import render_frame
+from .schema import validate_document, parse_yaml
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +30,19 @@ from previs_studio.project import default_output_dir, load_project
 from previs_studio.schema import load_yaml_file, validate_project, validate_yaml_text
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+
+
+class Draft(BaseModel):
+    project: dict
+    index: int = 0
+    t: float = 0
+    text: str = ""
+
+    def selected(self):
+        validate_document(self.project)
+        if not 0 <= self.index < len(self.project["shots"]):
+            raise HTTPException(422, detail="Choose a valid shot")
+        return self.project["shots"][self.index]
 
 
 class YamlBody(BaseModel):
@@ -49,6 +73,55 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
     def index() -> HTMLResponse:
         index_path = WEB_DIR / "index.html"
         return HTMLResponse(index_path.read_text(encoding="utf-8"))
+
+    @app.get("/api/relay")
+    def relay():
+        return load_project(WEB_DIR.parent / "templates" / "relay.yaml")
+
+    @app.post("/api/parse")
+    def parse(body: YamlBody):
+        data = parse_yaml(body.yaml or "")
+        validate_document(data)
+        return {"project": data, "continuity": list(notes(data))}
+
+    @app.post("/api/dump")
+    def dump(body: Draft):
+        return {"yaml": yaml.safe_dump(body.project, sort_keys=False, allow_unicode=True)}
+
+    @app.post("/api/frame")
+    def frame(body: Draft):
+        shot = body.selected()
+        t = min(max(body.t, 0), shot["duration"])
+        image = render_frame(body.project, shot, t, global_time=t, hud=False)
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=92)
+        return Response(buffer.getvalue(), media_type="image/jpeg")
+
+    @app.post("/api/direct")
+    def propose(body: Draft):
+        body.selected()
+        return direct(body.project, body.index, body.text)
+
+    @app.post("/api/import")
+    def upload(file: UploadFile):
+        folder = contained_path(project_path.parent, "imports")
+        folder.mkdir(exist_ok=True)
+        target = folder / f"{uuid.uuid4().hex}.mp4"
+        try:
+            with target.open("xb") as dest:
+                shutil.copyfileobj(file.file, dest)
+            probe_video(target)
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise HTTPException(422, detail="Cannot decode video")
+        return {"source": f"imports/{target.name}"}
+
+    @app.get("/api/download")
+    def download():
+        path = contained_path(output_dir(), "production.zip")
+        if not path.is_file():
+            raise HTTPException(404, detail="Build a pack first")
+        return FileResponse(path, filename="production.zip")
 
     @app.get("/api/manifest")
     def api_manifest() -> dict[str, Any]:
