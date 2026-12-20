@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 SCHEMA_VERSION = "1.0"
 
 
@@ -29,6 +29,13 @@ def get_manifest() -> dict:
             "apply_post_ops",
             "get_manifest",
         ],
+        "stage": {
+            "actions": ["walk", "look", "repair", "hold"],
+            "cuts": ["lonely", "tense", "warm"],
+            "audio": "mono PCM16 LE 24000 Hz, up to 8 cues per shot",
+            "prop": "static GLB first mesh primitive",
+            "direction": "validate_project with shot and direction returns a proposal"
+        },
         "camera_moves": ["static", "pan", "zoom", "orbit"],
         "post_ops": [
             {
@@ -51,6 +58,8 @@ def get_manifest() -> dict:
         "outputs": {
             "previs": ["output/previs.mp4", "output/keyframes/*.png", "output/previs_report.json"],
             "pack": [
+                "output/production.zip",
+                "output/pack/storyboard.pdf",
                 "output/pack/production_pack.json",
                 "output/pack/DIRECTOR_SHEET.md",
                 "output/pack/keyframes/",

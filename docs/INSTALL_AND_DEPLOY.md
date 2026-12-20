@@ -108,7 +108,7 @@ previs-studio manifest
 ## Docker
 
 ```bash
-docker build -t previs-studio:0.1.0 .
+docker build -t previs-studio:0.2.0 .
 docker compose up --build
 ```
 
@@ -117,7 +117,7 @@ Compose mounts `examples/satellite-robot` at `/work` and serves the UI on port 8
 One-off CLI inside the image:
 
 ```bash
-docker run --rm -v "$PWD/examples/satellite-robot:/work" -w /work previs-studio:0.1.0 \
+docker run --rm -v "$PWD/examples/satellite-robot:/work" -w /work previs-studio:0.2.0 \
   previs /work/project.yaml --json
 ```
 

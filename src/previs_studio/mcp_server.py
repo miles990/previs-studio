@@ -26,6 +26,7 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "directory": {"type": "string", "description": "Target directory", "default": "."},
+                "relay": {"type":"boolean", "default":False},
                 "force": {"type": "boolean", "default": False},
             },
         },
@@ -35,7 +36,11 @@ TOOLS: list[dict[str, Any]] = [
         "description": "Validate project.yaml against schema_version 1.0.",
         "inputSchema": {
             "type": "object",
-            "properties": {"path": {"type": "string", "default": "project.yaml"}},
+            "properties": {
+                "path": {"type": "string", "default": "project.yaml"},
+                "direction": {"type": "string", "description": "Return a dry-run proposal, e.g. tense, pause 1s"},
+                "shot": {"type": "string", "description": "Shot ID required with direction"}
+            },
         },
     },
     {
@@ -93,9 +98,19 @@ def _call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
     args = arguments or {}
     try:
         if name == "init_project":
-            result = init_project(args.get("directory") or ".", force=bool(args.get("force")))
+            result = init_project(args.get("directory") or ".", force=bool(args.get("force")), relay=bool(args.get("relay")))
         elif name == "validate_project":
-            result = validate_project(args.get("path") or "project.yaml")
+            from .direct import direct
+            from .project import load_project
+            path = args.get("path") or "project.yaml"
+            result = validate_project(path)
+            if args.get("direction"):
+                project = load_project(path)
+                index = next((i for i,s in enumerate(project["shots"]) if s["id"] == args.get("shot")), None)
+                if index is None:
+                    raise PrevisError("Unknown shot", "Specify a shot ID for direction", status=422)
+                proposal = direct(project, index, args["direction"])
+                result["proposal"] = {"changes":proposal["changes"],"shot":proposal["project"]["shots"][index]}
         elif name == "render_previs":
             hud = args.get("hud")
             result = render_previs(args.get("path") or "project.yaml", args.get("out_dir"), hud=hud)

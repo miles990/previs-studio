@@ -128,3 +128,13 @@ def test_mcp_stdio_roundtrip(tmp_path: Path):
     assert lines[0]["result"]["protocolVersion"] == "2025-06-18"
     assert any(t["name"] == "get_manifest" for t in lines[1]["result"]["tools"])
     assert lines[2]["result"]["isError"] is False
+
+
+def test_direction_is_dry_run(tmp_path):
+    from previs_studio.mcp_server import _call_tool
+    _call_tool("init_project", {"directory":str(tmp_path),"relay":True})
+    path = tmp_path / "project.yaml"
+    before = path.read_bytes()
+    result = _call_tool("validate_project", {"path":str(path),"shot":"S03","direction":"pause 1s"})
+    assert result["structuredContent"]["proposal"]["shot"]["stage"]["pause"] == 1
+    assert before == path.read_bytes()

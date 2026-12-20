@@ -91,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser("init", help="Create a starter project.yaml")
     p_init.add_argument("directory", nargs="?", default=".")
+    p_init.add_argument("--relay", action="store_true", help="Start from Last Light")
     p_init.add_argument("--force", action="store_true")
     _add_json(p_init)
 
@@ -132,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     command = args.command
     try:
         if command == "init":
-            result = init_project(args.directory, force=args.force)
+            result = init_project(args.directory, force=args.force, relay=args.relay)
         elif command == "validate":
             result = validate_project(args.project)
         elif command == "previs":

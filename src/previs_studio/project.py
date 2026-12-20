@@ -78,7 +78,7 @@ def starter_yaml() -> str:
     return STARTER_YAML
 
 
-def init_project(directory: str | Path, *, force: bool = False) -> dict[str, Any]:
+def init_project(directory: str | Path, *, force: bool = False, relay: bool = False) -> dict[str, Any]:
     root = Path(directory).resolve()
     root.mkdir(parents=True, exist_ok=True)
     project_path = root / "project.yaml"
@@ -90,7 +90,8 @@ def init_project(directory: str | Path, *, force: bool = False) -> dict[str, Any
             type_slug="already-exists",
             instance=str(project_path),
         )
-    project_path.write_text(starter_yaml(), encoding="utf-8")
+    text = TEMPLATE_PATH.with_name("relay.yaml").read_text() if relay else starter_yaml()
+    project_path.write_text(text, encoding="utf-8")
     (root / "output").mkdir(exist_ok=True)
     return {
         "ok": True,

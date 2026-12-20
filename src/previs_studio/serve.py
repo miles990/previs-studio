@@ -62,7 +62,7 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
     project_path = Path(project).resolve()
     write_lock = threading.RLock()
     history = contained_path(project_path.parent, ".previs-studio", project_path.name, "history")
-    app = FastAPI(title="previs-studio", version="0.1.0")
+    app = FastAPI(title="previs-studio", version="0.2.0")
     if WEB_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
