@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 SCHEMA_VERSION = "1.0"
 
 
@@ -17,6 +17,7 @@ def get_manifest() -> dict:
         "interfaces": {
             "cli": "previs-studio",
             "mcp": "previs-studio-mcp",
+            "desktop": "previs-home",
             "web": "previs-studio serve",
             "library": "previs_studio",
         },
@@ -29,6 +30,9 @@ def get_manifest() -> dict:
             "apply_post_ops",
             "get_manifest",
         ],
+        "story": {"init": "--story", "engines": ["auto","rules","local"],
+                  "actions": ["enter","search","discover","celebrate","rest"],
+                  "duration_seconds": [5,60], "paid_calls": 0},
         "stage": {
             "actions": ["walk", "look", "repair", "hold"],
             "cuts": ["lonely", "tense", "warm"],

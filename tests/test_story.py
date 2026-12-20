@@ -48,3 +48,14 @@ def test_direct_story_changes_only_one_shot():
     result=direct(project,0,"拉近一點，溫暖")
     assert result["project"]["shots"][0]["story"]["zoom"]>project["shots"][0]["story"]["zoom"]
     assert result["project"]["shots"][1]==project["shots"][1]
+
+
+def test_cli_and_mcp_share_story(tmp_path):
+    from previs_studio.mcp_server import _call_tool
+    from previs_studio.cli import main
+    from previs_studio.project import load_project
+    prompt="10秒 海上的鯨魚"
+    assert main(["init",str(tmp_path/"cli"),"--story",prompt,"--engine","rules"])==0
+    result=_call_tool("init_project",dict(directory=str(tmp_path/"mcp"),story=prompt,engine="rules"))
+    assert result["structuredContent"]["engine"]=="rules"
+    assert load_project(tmp_path/"mcp/project.yaml")==load_project(tmp_path/"cli/project.yaml")

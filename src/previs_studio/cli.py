@@ -54,7 +54,7 @@ def _emit_error(err: PrevisError | Exception, *, as_json: bool, command: str) ->
 
 def _human(command: str, result: dict[str, Any]) -> str:
     if command == "init":
-        return f"Initialized {result['project']}"
+        return f"Initialized {result['project']} {result.get('engine','')} {result.get('warning','')}".strip()
     if command == "validate":
         return (
             f"OK  {result['project_id']}  schema {result['schema_version']}  "
@@ -91,6 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_init = sub.add_parser("init", help="Create a starter project.yaml")
     p_init.add_argument("directory", nargs="?", default=".")
+    p_init.add_argument("--story",default="",help="Describe an illustrated short film")
+    p_init.add_argument("--engine",choices=["auto","local","rules"],default="auto")
     p_init.add_argument("--relay", action="store_true", help="Start from Last Light")
     p_init.add_argument("--force", action="store_true")
     _add_json(p_init)
@@ -133,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     command = args.command
     try:
         if command == "init":
-            result = init_project(args.directory, force=args.force, relay=args.relay)
+            result = init_project(args.directory, force=args.force, relay=args.relay, story=args.story, engine=args.engine)
         elif command == "validate":
             result = validate_project(args.project)
         elif command == "previs":

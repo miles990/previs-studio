@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "previs-studio"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local-first AI-assisted video creator: free programmatic previs, platform-agnostic production packs, and frame-by-frame local post-production."
 readme = "README.md"
 license = "MIT"

@@ -26,6 +26,8 @@ TOOLS: list[dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "directory": {"type": "string", "description": "Target directory", "default": "."},
+                "story": {"type":"string","maxLength":2000},
+                "engine": {"enum":["auto","rules","local"]},
                 "relay": {"type":"boolean", "default":False},
                 "force": {"type": "boolean", "default": False},
             },
@@ -98,7 +100,7 @@ def _call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
     args = arguments or {}
     try:
         if name == "init_project":
-            result = init_project(args.get("directory") or ".", force=bool(args.get("force")), relay=bool(args.get("relay")))
+            result = init_project(args.get("directory") or ".", force=bool(args.get("force")), relay=bool(args.get("relay")), story=args.get("story",""), engine=args.get("engine","auto"))
         elif name == "validate_project":
             from .direct import direct
             from .project import load_project
