@@ -121,6 +121,25 @@ def op_patch_text(
         ys, xs = _roi_slice(frame.shape, op["roi"])
         original = frame[ys, xs]
         h, w = original.shape[:2]
+        quad = op.get("quad")
+        if quad:
+            box = np.float32([[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]])
+            corners = np.float32(quad) * np.float32([w-1, h-1])
+            if not cv2.isContourConvex(corners) or cv2.contourArea(corners, oriented=True) < 4:
+                raise PrevisError("Invalid sign corners", "Draw a clockwise convex quad from top left.", status=422)
+            flat = cv2.warpPerspective(original, cv2.getPerspectiveTransform(corners, box), (w, h))
+            local = {**op, "roi": [0, 0, 1, 1], "quad": None}
+            patched_flat, detail = op_patch_text([flat], local)
+            fitted = cv2.warpPerspective(patched_flat[0], cv2.getPerspectiveTransform(box, corners), (w, h))
+            mask = cv2.fillConvexPoly(np.zeros((h,w), np.uint8), corners.round().astype(np.int32), 1)
+            region = np.where(mask[:, :, None], fitted, original)
+            patched_frame = frame.copy()
+            patched_frame[ys, xs] = region
+            out.append(patched_frame)
+            patched += int(np.any(region != original, axis=2).sum())
+            total += w*h
+            fits = detail["fits"]
+            continue
         if use_inpaint:
             # Treat the median sign colour as background. Keep its outside border untouched.
             gray = cv2.cvtColor(original, cv2.COLOR_RGB2GRAY)

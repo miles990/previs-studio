@@ -95,3 +95,7 @@ files is not atomic. Avoid concurrent writers to the same output folder.
 
 Run `pytest -q tests/test_post.py tests/test_post_stream.py tests/test_review_regressions.py`
 to exercise decoded audio timing, interrupted input, masks, tracking and review sheets.
+
+## Sloping signs
+
+For a tilted plane, set `quad: [[0.25, 0.2], [0.8, 0], [1, 0.95], [0, 0.75]]` inside a patch_text operation. These are fractions of the ROI, clockwise from top left. A homography rectifies the plane for painting and projects the result back through a convex mask. Corners outside the mask keep exact input RGB values before encoding. Translation tracking carries the same shape. Split the shot if its perspective changes.

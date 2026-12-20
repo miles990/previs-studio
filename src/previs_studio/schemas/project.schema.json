@@ -267,6 +267,10 @@
               "fill": { "$ref": "#/$defs/hexColor" },
               "color": { "$ref": "#/$defs/hexColor" },
               "font_size": { "type": "integer", "minimum": 8, "maximum": 200 },
+              "quad": {
+                "type": "array", "minItems": 4, "maxItems": 4,
+                "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref":"#/$defs/norm"}}
+              },
               "inpaint": { "type": "boolean" }
             }
           }

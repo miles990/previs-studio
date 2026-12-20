@@ -135,3 +135,14 @@ def test_review_sheet_is_pre_encode_and_shot_local(mini_project):
     expected = np.abs(after.astype(int) - before) * 4
     assert np.array_equal(np.minimum(expected, 255), diff)
     assert not np.any(np.asarray(Image.open(report["shots"][1]["comparison"]))[:, 640:])
+
+
+def test_perspective_sign_protects_corners():
+    from previs_studio.post import op_patch_text
+    frame = np.zeros((100, 200, 3), np.uint8)
+    out, report = op_patch_text([frame], dict(
+        id="sign", text="SAT-7", roi=[0, 0, 1, 1], inpaint=False,
+        quad=[[0.25, 0.2], [0.8, 0], [1, 0.95], [0, 0.75]]))
+    assert report["fits"]
+    assert out[0][50, 100].any()
+    assert not out[0][:10, :30].any()
