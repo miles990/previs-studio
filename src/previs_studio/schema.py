@@ -123,6 +123,11 @@ def _semantic_errors(data: dict[str, Any]) -> list[str]:
         if op_map is None:
             errors.append("Each post op must be a mapping")
             continue
+        roi = op_map.get("roi")
+        if isinstance(roi, list) and len(roi) == 4 and all(isinstance(x, (int, float)) for x in roi):
+            x, y, w, h = roi
+            if w <= 0 or h <= 0 or x+w > 1.000001 or y+h > 1.000001:
+                errors.append(f"Post op {op_map.get('id')} region must fit inside the image")
         shot_ref = op_map.get("shot")
         if shot_ref and shot_ref not in known:
             errors.append(f"Post op {op_map.get('id')} references unknown shot {shot_ref}")

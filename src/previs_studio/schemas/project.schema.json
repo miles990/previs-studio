@@ -15,7 +15,7 @@
     "output": { "$ref": "#/$defs/output" },
     "assets": {
       "type": "object", "additionalProperties": false,
-      "properties": {"visor": {"$ref": "#/$defs/hexColor"}}
+      "properties": {"model": {"type":"string", "maxLength":4194304}, "visor": {"$ref": "#/$defs/hexColor"}}
     },
     "scene": { "$ref": "#/$defs/scene" },
     "shots": {
@@ -174,6 +174,7 @@
           "properties": {
             "action": {"enum": ["walk", "look", "repair", "hold"]},
             "cut": {"enum": ["warm", "lonely", "tense"]},
+            "focus": {"type":"number", "minimum":0, "maximum":1},
             "pause": {"type": "number", "minimum": 0, "maximum": 3},
             "lens": {"type": "number", "minimum": 24, "maximum": 85},
             "yaw": {"type": "number", "minimum": -30, "maximum": 30},

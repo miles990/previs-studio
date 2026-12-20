@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import io
+import cv2
+import time
+import threading
+from PIL import Image
 import shutil
 import uuid
 import yaml
@@ -37,6 +41,7 @@ class Draft(BaseModel):
     index: int = 0
     t: float = 0
     text: str = ""
+    repair: bool = False
 
     def selected(self):
         validate_document(self.project)
@@ -55,6 +60,8 @@ def _problem_response(exc: PrevisError) -> JSONResponse:
 
 def create_app(project: str | Path = "project.yaml") -> FastAPI:
     project_path = Path(project).resolve()
+    write_lock = threading.RLock()
+    history = contained_path(project_path.parent, ".previs-studio", project_path.name, "history")
     app = FastAPI(title="previs-studio", version="0.1.0")
     if WEB_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -74,6 +81,11 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
         index_path = WEB_DIR / "index.html"
         return HTMLResponse(index_path.read_text(encoding="utf-8"))
 
+    @app.get("/api/history")
+    def versions():
+        files = sorted(history.glob("*.yaml"), reverse=True)[:20]
+        return {"versions": [{"id": p.stem, "yaml": p.read_text()} for p in files if not p.is_symlink()]}
+
     @app.get("/api/relay")
     def relay():
         return load_project(WEB_DIR.parent / "templates" / "relay.yaml")
@@ -92,7 +104,23 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
     def frame(body: Draft):
         shot = body.selected()
         t = min(max(body.t, 0), shot["duration"])
-        image = render_frame(body.project, shot, t, global_time=t, hud=False)
+        source = body.project.get("post", {}).get("source", "previs")
+        if body.repair and source not in ("previs", "output/previs.mp4"):
+            path = contained_path(project_path.parent, source)
+            capture = cv2.VideoCapture(str(path))
+            try:
+                offset = sum(s["duration"] for s in body.project["shots"][:body.index])
+                capture.set(cv2.CAP_PROP_POS_MSEC, 1000*(offset+t))
+                ok, pixels = capture.read()
+                if not ok:
+                    raise HTTPException(422, detail="No source frame at this time")
+                output = body.project["output"]
+                image = Image.fromarray(cv2.cvtColor(pixels, cv2.COLOR_BGR2RGB)).resize(
+                    (output["width"], output["height"]))
+            finally:
+                capture.release()
+        else:
+            image = render_frame(body.project, shot, t, global_time=t, hud=False)
         buffer = io.BytesIO()
         image.save(buffer, "JPEG", quality=92)
         return Response(buffer.getvalue(), media_type="image/jpeg")
@@ -110,7 +138,8 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
         try:
             with target.open("xb") as dest:
                 shutil.copyfileobj(file.file, dest)
-            probe_video(target)
+            if not probe_video(target).get("width"):
+                raise ValueError("Missing video")
         except Exception:
             target.unlink(missing_ok=True)
             raise HTTPException(422, detail="Cannot decode video")
@@ -165,7 +194,18 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
         if body.yaml is None:
             raise PrevisError("Missing YAML", "Request body must include yaml.", status=400, type_slug="invalid-yaml")
         report = validate_yaml_text(body.yaml, instance=str(current_project()))
-        current_project().write_text(body.yaml, encoding="utf-8")
+        with write_lock:
+            if project_path.exists() and project_path.read_text() != body.yaml:
+                history.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(project_path, history / f"{time.time_ns()}.yaml")
+            temp = project_path.with_name(f".{uuid.uuid4().hex}.yaml")
+            try:
+                temp.write_text(body.yaml, encoding="utf-8")
+                if project_path.exists():
+                    shutil.copymode(project_path, temp)
+                temp.replace(project_path)
+            finally:
+                temp.unlink(missing_ok=True)
         return {"ok": True, "saved": str(current_project()), "validation": report}
 
     @app.post("/api/validate")
@@ -176,15 +216,18 @@ def create_app(project: str | Path = "project.yaml") -> FastAPI:
 
     @app.post("/api/previs")
     def api_previs() -> dict[str, Any]:
-        return render_previs(current_project(), output_dir())
+        with write_lock:
+            return render_previs(current_project(), output_dir())
 
     @app.post("/api/pack")
     def api_pack() -> dict[str, Any]:
-        return build_production_pack(current_project(), output_dir())
+        with write_lock:
+            return build_production_pack(current_project(), output_dir())
 
     @app.post("/api/post")
     def api_post() -> dict[str, Any]:
-        return apply_post_ops(current_project(), output_dir())
+        with write_lock:
+            return apply_post_ops(current_project(), output_dir())
 
     @app.get("/api/status")
     def api_status() -> dict[str, Any]:
