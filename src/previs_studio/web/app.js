@@ -187,7 +187,7 @@ function layout() {
         ),
       );
     });
-  $("compare").disabled = !shot().stage;
+  $("compare").disabled = repair || !shot().stage;
   $("compare").textContent = compare ? "Single view" : "Compare cuts";
   $("screens").replaceChildren();
   $("screens").className = compare && shot().stage ? "multi" : "";
@@ -712,6 +712,7 @@ $("demo").onclick = async () => {
 };
 $("command").onsubmit = async (e) => {
   e.preventDefault();
+  stop();
   const rev = revision,
     i = index;
   const draft = await request("direct", {
@@ -722,7 +723,26 @@ $("command").onsubmit = async (e) => {
   if (rev !== revision || i !== index)
     return status("Shot changed. Preview again.", true);
   const el = dialog("Director · " + shot().id);
-  element(el, "p", draft.changes.join(" · "));
+  const checks = draft.changes.map((change) => {
+    const label = element(el, "label", "");
+    const check = element(label, "input", "", {type: "checkbox", checked: true});
+    element(label, "span", change);
+    return check;
+  });
+  const proposed = () => {
+    const updated = structuredClone(project);
+    const source = draft.project.shots[i], target = updated.shots[i];
+    checks.forEach((check, n) => {
+      if (!check.checked) return;
+      const key = draft.fields[n];
+      if (key === "duration") {
+        for (const prop of ["duration","beats","actors","props"])
+          if (prop in source) target[prop] = structuredClone(source[prop]);
+      } else target.stage[key] = source.stage[key];
+    });
+    syncContact(target);
+    return updated;
+  };
   const previews = element(el, "div", "", { className: "row" });
   for (const [label, p] of [
     ["Original", project],
@@ -737,8 +757,20 @@ $("command").onsubmit = async (e) => {
     img.style.width = "100%";
     element(fig, "span", label);
   }
+  let requestID = 0;
+  for (const check of checks) check.onchange = async () => {
+    const n = ++requestID;
+    const p = proposed();
+    const t = Math.min((frame - offset(i)) / fps(), p.shots[i].duration);
+    const blob = await request("frame", {project:p, index:i, t});
+    if (requestID !== n) return;
+    const img = previews.querySelector("figure:last-child img");
+    const url = URL.createObjectURL(blob);
+    img.onload = () => URL.revokeObjectURL(url);
+    img.src = url;
+  };
   button(el, "Apply to draft", () => {
-    commit(() => (project = draft.project));
+    commit(() => (project = proposed()));
     $("sheet").close();
     $("text").value = "";
   });

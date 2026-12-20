@@ -12,9 +12,11 @@ def direct(project, index, text):
     stage = shot.get("stage")
     text = text.lower()
     changes = []
+    fields = []
 
     def set_value(obj, key, value):
         if obj.get(key) != value:
+            fields.append(key)
             changes.append(f"{shot['id']} · {key} {obj.get(key, '—')} → {value}")
             obj[key] = value
 
@@ -48,4 +50,4 @@ def direct(project, index, text):
             if beat["label"].lower() == "contact":
                 beat["t"] = contact(shot)
     validate_document(proposed)
-    return {"project": proposed, "changes": changes}
+    return {"project": proposed, "changes": changes, "fields": fields}
