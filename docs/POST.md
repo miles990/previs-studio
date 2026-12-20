@@ -103,3 +103,38 @@ For a tilted plane, set `quad: [[0.25, 0.2], [0.8, 0], [1, 0.95], [0, 0.75]]` in
 ## Zoom and manual drift
 
 For patch_text or recolor_mask with a manual ROI, add `roi_end` with another normalized rectangle to follow a predictable zoom. Each coordinate interpolates with smoothstep 3u² − 2u³ over shot fraction u, matching the draft camera. Do not combine this with template tracking. The legacy satellite example keeps the replacement inside the sign as it grows.
+
+## Portal, beams and protected regions
+
+Use these optional operations on a fresh Relay project, replacing the shot IDs for other films. Inspect the moving clip as well as the midpoint comparison. A shot comparison shows a frame from the source segment, so effects added only in the extension are visible when playing the tail.
+
+```yaml
+post:
+  source: previs
+  ops:
+    - id: protect-windows
+      type: recolor_mask
+      shot: S01
+      hsv_low: [0, 100, 100]
+      hsv_high: [25, 255, 255]
+      target_hsv: [108, 245, 255]
+      exclude: [[0.1, 0.1, 0.2, 0.5]]
+    - id: blue-gate
+      type: tracked_overlay
+      shot: S03
+      overlay: portal
+      mode: keyframed
+      roi: [0.05, 0.1, 0.3, 0.65]
+    - id: signal
+      type: extend_shot
+      shot: S04
+      mode: hold
+      seconds: 2
+      overlay: beams
+      origins: [[0.15, 0.78], [0.68, 0.7], [0.88, 0.78]]
+      color: "#30DFFF"
+```
+
+- **Protection** uses screen-relative exclusion rectangles. Mask cleanup runs before exclusion. The report counts candidate pixels removed by the rectangles over all processed frames as `protected_pixels`, counting overlap once per frame. Protection applies to this operation only. Exclusion zones stay in screen space even if the target moves.
+- **Portal** opens over 0.86 seconds of shot time. A rotating logarithmic field supplies depth cues. Angular harmonics give the rim animated highlights. Radius is in pixels. Without a radius the portal fills its aperture with room for glow. With an ROI the effect is bounded to that box around the current center. Explicit keyframed mode with only an ROI fixes the center there. Add position keyframes for a moving center, or choose template mode to follow a distinctive crop. Tracking uncertainty can suppress a frame. Inspect for flicker and foreground overlaps. No automatic depth occlusion is inferred.
+- **Beams** originate from ordered [x,y] fractions of the final original frame, projecting upward. Successive origins ignite during the first 66% of the extension. Each has a travelling head, persistent core and lateral flare. The image and signals undergo the same pan and zoom. Choose hold for fixed screen placement. Aim for several frames per origin to see the sequence clearly.
