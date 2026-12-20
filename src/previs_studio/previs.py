@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -16,9 +18,16 @@ from previs_studio.paths import contained_path, require_safe_shot_id
 from previs_studio.project import default_output_dir, load_project
 
 
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def project_render_fingerprint(project: dict[str, Any]) -> str:
     payload = {
-        "output": project.get("output"),
+        "engine": 2,
+        "assets": project.get("assets"),
+        "output": {"director_hud": True, **project["output"]},
         "scene": project.get("scene"),
         "shots": project.get("shots"),
     }
@@ -451,25 +460,49 @@ def render_previs(
     shot_paths = {
         shot_id: contained_path(output, "shots", f"{shot_id}.mp4") for shot_id in shot_counts
     }
-    encoders: dict[str, RgbStreamEncoder] = {}
-    full = RgbStreamEncoder(mp4_path, width=width, height=height, fps=fps)
-    frame_count = 0
+    use_hud = project["output"].get("director_hud", True) if hud is None else hud
+    project = {**project, "output": {**project["output"], "director_hud": use_hud}}
+    report_path = contained_path(output, "previs_report.json")
     try:
-        for shot_id, dest in shot_paths.items():
-            encoders[shot_id] = RgbStreamEncoder(dest, width=width, height=height, fps=fps)
-        for frame, meta in iter_previs_frames(project, hud=hud):
-            full.write(frame)
-            encoders[meta["shot"]].write(frame)
-            shot_counts[meta["shot"]] += 1
-            frame_count += 1
-        full.close()
-        for encoder in encoders.values():
-            encoder.close()
-    except Exception:
-        full.abort()
-        for encoder in encoders.values():
-            encoder.abort()
-        raise
+        previous = json.loads(report_path.read_text())
+        cache = {row["id"]: row for row in previous["shots"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        cache = {}
+    frame_count = 0
+    reused = []
+    metadata = {}
+    with tempfile.TemporaryDirectory(dir=output) as folder:
+        work = Path(folder)
+        for shot in project["shots"]:
+            sid = shot["id"]
+            dest = shot_paths[sid]
+            count = shot_counts[sid] = _shot_frame_count(shot, fps)
+            key = project_render_fingerprint({**project, "shots": [shot]})
+            if use_hud:
+                key += f":{frame_count}"
+            old = cache.get(sid, {})
+            if old.get("key") == key and dest.is_file() and old.get("digest") == digest(dest):
+                reused.append(sid)
+            else:
+                temp = work / "clip.mp4"
+                encoder = RgbStreamEncoder(temp, width=width, height=height, fps=fps)
+                try:
+                    for i in range(count):
+                        image = render_frame(project, shot, i/fps, global_time=(frame_count+i)/fps, hud=use_hud)
+                        encoder.write(np.asarray(image))
+                    encoder.close()
+                except BaseException:
+                    encoder.abort()
+                    raise
+                temp.replace(dest)
+            metadata[sid] = {"key": key, "digest": digest(dest)}
+            frame_count += count
+        playlist = work / "clips.txt"
+        playlist.write_text("".join(f"file '../shots/{sid}.mp4'\n" for sid in shot_paths))
+        full = work / "full.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i",
+                        str(playlist), "-c", "copy", "-movflags", "+faststart", str(full)], check=True)
+        full.replace(mp4_path)
 
     keyframes = []
     global_offset = 0.0
@@ -497,10 +530,13 @@ def render_previs(
         "fps": fps,
         "fingerprint": project_render_fingerprint(project),
         "probe": probe,
+        "digest": digest(mp4_path),
+        "reused": reused,
         "shots": [
             {
                 "id": shot["id"],
                 "duration": shot["duration"],
+                **metadata[shot["id"]],
                 "frames": shot_counts[shot["id"]],
                 "mp4": str(shot_paths[shot["id"]]),
             }

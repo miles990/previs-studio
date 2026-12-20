@@ -49,6 +49,7 @@ class RgbStreamEncoder:
         self.count = 0
         cmd = [
             "ffmpeg",
+            "-v", "error",
             "-y",
             "-f",
             "rawvideo",

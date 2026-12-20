@@ -9,7 +9,7 @@ from typing import Any
 
 from previs_studio.errors import PrevisError
 from previs_studio.paths import contained_path, require_safe_shot_id
-from previs_studio.previs import project_render_fingerprint, render_previs
+from previs_studio.previs import digest, project_render_fingerprint, render_previs
 from previs_studio.project import default_output_dir, load_project
 
 DEFAULT_PROVIDERS = [
@@ -104,7 +104,7 @@ def _previs_cache_valid(project: dict[str, Any], output: Path, report: dict[str,
     if report.get("fingerprint") != project_render_fingerprint(project):
         return False
     mp4_path = contained_path(output, "previs.mp4")
-    if not mp4_path.is_file():
+    if not mp4_path.is_file() or digest(mp4_path) != report.get("digest"):
         return False
     for item in report.get("keyframes") or []:
         key_path = Path(item.get("path", ""))
@@ -125,7 +125,10 @@ def _ensure_previs(project_path: Path, project: dict[str, Any], output: Path) ->
     report_path = contained_path(output, "previs_report.json")
     mp4_path = contained_path(output, "previs.mp4")
     if mp4_path.is_file() and report_path.is_file():
-        report = json.loads(report_path.read_text(encoding="utf-8"))
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except ValueError:
+            report = {}
         if _previs_cache_valid(project, output, report):
             return report
     return render_previs(project_path, output)
