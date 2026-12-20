@@ -1,5 +1,6 @@
 """Compile one brief to an editable, self-contained timeline. No model code execution."""
 import re
+from opencc import OpenCC
 from .local_direction import local_json
 from .errors import PrevisError
 from .schema import validate_document
@@ -87,15 +88,19 @@ def plan(prompt, duration=0, engine="auto"):
     name = str(model.get("hero_name") or name)[:12]
     if re.fullmatch("#[0-9a-fA-F]{6}",str(model.get("color"))):
         color = model["color"]
-    motif, scenery = shapes(model.get("motif")), shapes(model.get("scenery"))
+    motif = shapes(model.get("motif")) if hero=="custom" else []
+    scenery = [a for a in shapes(model.get("scenery")) if a[3]*a[4]<6500] if re.search(
+        r"城堡|塔|宮殿|建築|古堡|castle|tower|palace",prompt,re.I) else []
+    if any(a[3]*a[4]>8500 for a in motif):
+        motif=[]
     if model and hero=="custom" and len(motif)<3:
         try:
-            art = local_json("""Design one flat character in a 100x100 square following the description.
+            art = local_json("""Design only a single character filling a transparent 100x100 square. No background, ground, shadows or architecture.
 Return JSON {"parts":[["oval",15,10,70,70,"#CC7799"],["oval",32,35,10,12,"#111133"]]}.
 Draw 10-18 parts back to front including silhouette, limbs or tentacles, bright eyes, pupils.
 Each part MUST be an array with 6 values [type,x,y,width,height,"#RRGGBB"].
 Use only oval, triangle or box. x and y are top-left. No prose.""",
-                             {"brief":prompt,"name":name}, 1000)
+                             {"character":prompt[:110],"name":name}, 1000)
             motif = shapes(art.get("parts")) if isinstance(art,dict) else []
         except PrevisError:
             pass
@@ -124,5 +129,10 @@ Use only oval, triangle or box. x and y are top-left. No prose.""",
         # Integer seconds avoid drift between rendered frames, score and edit points.
         project["shots"].append(dict(id=f"S{i+1:02}",duration=total//count+int(i<total%count),
              title=str(item.get("title") or ["出發","尋找","相遇","回應","歸途"][j])[:36], story=story))
+    converter=OpenCC("s2twp")
+    project["project"]["title"]=converter.convert(title)
+    for shot in project["shots"]:
+        shot["title"]=converter.convert(shot["title"])
+        shot["story"]["caption"]=converter.convert(shot["story"]["caption"])
     validate_document(project)
     return project, ("local" if model else "rules"), warning.strip()

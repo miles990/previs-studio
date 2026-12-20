@@ -391,7 +391,10 @@ def render_frame(
     width = int(project["output"]["width"])
     height = int(project["output"]["height"])
     fps = float(project["output"]["fps"])
-    if "stage" in shot:
+    if "story" in shot:
+        from .story_media import compose
+        image = compose(project, shot, t)
+    elif "stage" in shot:
         from .stage import render
         image = render(project, shot, t)
     else:
@@ -513,7 +516,7 @@ def render_previs(
         full = work / "full.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i",
                         str(playlist), "-c", "copy", "-movflags", "+faststart", str(full)], check=True)
-        if any("stage" in shot or shot.get("audio") for shot in project["shots"]):
+        if any("story" in shot or "stage" in shot or shot.get("audio") for shot in project["shots"]):
             from .sound import mux
             mux(project, full)
         full.replace(mp4_path)

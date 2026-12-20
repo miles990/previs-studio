@@ -33,7 +33,10 @@ def score(project):
             i = np.arange(j, min(j + RATE, n))
             t = i / RATE
             y = np.zeros_like(t)
-            if stage is not None:
+            if "story" in shot:
+                from .story_media import melody
+                y = melody(shot["story"],t,shot["duration"]) * (.34 if tracks else 1)
+            elif stage is not None:
                 a = stage.get("action", "repair")
                 pitch = {"warm": 110, "tense": 123.47, "lonely": 82.41}[
                     stage.get("cut", "warm")
@@ -78,7 +81,7 @@ def score(project):
 
 
 def mux(project, mp4_path):
-    if not any("stage" in s or s.get("audio") for s in project["shots"]):
+    if not any("story" in s or "stage" in s or s.get("audio") for s in project["shots"]):
         return
     dest = Path(mp4_path)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:

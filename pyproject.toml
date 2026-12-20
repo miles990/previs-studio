@@ -29,7 +29,8 @@ classifiers = [
   "Topic :: Multimedia :: Video",
 ]
 dependencies = [
-  "pillow>=10.0",
+  "pillow>=10.1",
+  "opencc-python-reimplemented>=0.1.7",
   "numpy>=1.26",
   "opencv-python-headless>=4.8",
   "pyyaml>=6.0",
@@ -49,6 +50,7 @@ Issues = "https://github.com/miles990/previs-studio/issues"
 
 [project.scripts]
 previs-studio = "previs_studio.cli:main"
+previs-home = "previs_studio.launcher:main"
 previs-studio-mcp = "previs_studio.mcp_server:main"
 
 [tool.setuptools.packages.find]

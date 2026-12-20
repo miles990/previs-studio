@@ -25,3 +25,18 @@ def test_custom_design(monkeypatch):
     monkeypatch.setattr("previs_studio.story.local_json",model)
     project=plan("紫色水母",5,"local")[0]
     assert len(project["shots"][0]["story"]["motif"])==4
+
+
+def test_story_movie_and_subtitles(tmp_path):
+    from previs_studio.previs import render_previs
+    from previs_studio.story_media import compose
+    import yaml
+    project=plan("月球上的狐狸",5,"rules")[0]
+    project["output"].update(width=320,height=180,fps=4)
+    shot=project["shots"][0]
+    before=compose(project,shot,1)
+    shot["story"]["subtitles"]=False
+    assert before.tobytes()!=compose(project,shot,1).tobytes()
+    path=tmp_path/"project.yaml"
+    path.write_text(yaml.safe_dump(project))
+    assert render_previs(path)["frame_count"]==20

@@ -22,7 +22,7 @@ def load_schema() -> dict[str, Any]:
 
 def parse_yaml(text: str, *, instance: str | None = None) -> dict[str, Any]:
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text,Loader=getattr(yaml,"CSafeLoader",yaml.SafeLoader))
     except yaml.YAMLError as exc:
         raise PrevisError(
             "Invalid YAML",
