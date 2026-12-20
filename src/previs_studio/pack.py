@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from previs_studio.errors import PrevisError
-from previs_studio.previs import render_previs
+from previs_studio.paths import contained_path, require_safe_shot_id
+from previs_studio.previs import project_render_fingerprint, render_previs
 from previs_studio.project import default_output_dir, load_project
 
 DEFAULT_PROVIDERS = [
@@ -99,11 +100,34 @@ def shot_prompt(project: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def _ensure_previs(project_path: Path, output: Path) -> dict[str, Any]:
-    report_path = output / "previs_report.json"
-    mp4_path = output / "previs.mp4"
+def _previs_cache_valid(project: dict[str, Any], output: Path, report: dict[str, Any]) -> bool:
+    if report.get("fingerprint") != project_render_fingerprint(project):
+        return False
+    mp4_path = contained_path(output, "previs.mp4")
+    if not mp4_path.is_file():
+        return False
+    for item in report.get("keyframes") or []:
+        key_path = Path(item.get("path", ""))
+        try:
+            resolved = key_path.resolve()
+        except OSError:
+            return False
+        if not resolved.is_file() or not resolved.is_relative_to(output.resolve()):
+            return False
+    for shot in project["shots"]:
+        shot_id = require_safe_shot_id(shot["id"])
+        if not contained_path(output, "shots", f"{shot_id}.mp4").is_file():
+            return False
+    return True
+
+
+def _ensure_previs(project_path: Path, project: dict[str, Any], output: Path) -> dict[str, Any]:
+    report_path = contained_path(output, "previs_report.json")
+    mp4_path = contained_path(output, "previs.mp4")
     if mp4_path.is_file() and report_path.is_file():
-        return json.loads(report_path.read_text(encoding="utf-8"))
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if _previs_cache_valid(project, output, report):
+            return report
     return render_previs(project_path, output)
 
 
@@ -115,40 +139,48 @@ def build_production_pack(
     project = load_project(project_path)
     output = Path(out_dir) if out_dir else default_output_dir(project_path)
     output.mkdir(parents=True, exist_ok=True)
-    previs_report = _ensure_previs(project_path, output)
+    previs_report = _ensure_previs(project_path, project, output)
 
-    pack_dir = output / "pack"
-    key_dir = pack_dir / "keyframes"
-    ref_dir = pack_dir / "references"
-    prompt_dir = pack_dir / "prompts"
+    pack_dir = contained_path(output, "pack")
+    key_dir = contained_path(output, "pack", "keyframes")
+    ref_dir = contained_path(output, "pack", "references")
+    prompt_dir = contained_path(output, "pack", "prompts")
     for folder in (key_dir, ref_dir, prompt_dir):
         folder.mkdir(parents=True, exist_ok=True)
 
     copied_keys = []
+    output_root = output.resolve()
     for item in previs_report.get("keyframes") or []:
-        src = Path(item["path"])
-        if src.is_file():
-            dest = key_dir / src.name
-            shutil.copy2(src, dest)
-            copied_keys.append(str(dest))
+        src = Path(item["path"]).resolve()
+        if not src.is_file() or not src.is_relative_to(output_root):
+            continue
+        dest = contained_path(output, "pack", "keyframes", src.name)
+        shutil.copy2(src, dest)
+        copied_keys.append(str(dest))
 
     references = []
-    previs_mp4 = Path(previs_report["mp4"])
-    if previs_mp4.is_file():
-        dest = ref_dir / "previs.mp4"
+    previs_mp4 = Path(previs_report["mp4"]).resolve()
+    if previs_mp4.is_file() and previs_mp4.is_relative_to(output_root):
+        dest = contained_path(output, "pack", "references", "previs.mp4")
         shutil.copy2(previs_mp4, dest)
         references.append(str(dest))
     for shot in project["shots"]:
-        shot_mp4 = output / "shots" / f"{shot['id']}.mp4"
+        shot_id = require_safe_shot_id(shot["id"])
+        shot_mp4 = contained_path(output, "shots", f"{shot_id}.mp4")
         if shot_mp4.is_file():
-            dest = ref_dir / f"{shot['id']}.mp4"
+            dest = contained_path(output, "pack", "references", f"{shot_id}.mp4")
             shutil.copy2(shot_mp4, dest)
             references.append(str(dest))
 
     prompts = [shot_prompt(project, shot) for shot in project["shots"]]
     for item in prompts:
-        (prompt_dir / f"{item['shot']}.json").write_text(json.dumps(item, indent=2), encoding="utf-8")
-        (prompt_dir / f"{item['shot']}.txt").write_text(item["prompt"] + "\n", encoding="utf-8")
+        shot_id = require_safe_shot_id(item["shot"])
+        contained_path(output, "pack", "prompts", f"{shot_id}.json").write_text(
+            json.dumps(item, indent=2), encoding="utf-8"
+        )
+        contained_path(output, "pack", "prompts", f"{shot_id}.txt").write_text(
+            item["prompt"] + "\n", encoding="utf-8"
+        )
 
     costs = estimate_costs(project)
     pack_doc = {
@@ -162,7 +194,7 @@ def build_production_pack(
         "vendor_lock_in": False,
         "paid_api_calls": 0,
     }
-    pack_json = pack_dir / "production_pack.json"
+    pack_json = contained_path(output, "pack", "production_pack.json")
     pack_json.write_text(json.dumps(pack_doc, indent=2), encoding="utf-8")
 
     lines = [
@@ -201,7 +233,7 @@ def build_production_pack(
             for beat in item["beats"]:
                 lines.append(f"- t={beat['t']}: {beat['label']}")
             lines.append("")
-    sheet = pack_dir / "DIRECTOR_SHEET.md"
+    sheet = contained_path(output, "pack", "DIRECTOR_SHEET.md")
     sheet.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
 
     if not copied_keys:

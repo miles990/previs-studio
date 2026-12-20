@@ -56,12 +56,22 @@ function renderErrors(payload) {
   errorsEl.textContent = errors.map((e) => `${e.path}: ${e.message}`).join("\n");
 }
 
+function appendCell(rowEl, value) {
+  const td = document.createElement("td");
+  td.textContent = value == null ? "" : String(value);
+  rowEl.appendChild(td);
+}
+
 function renderCosts(costs) {
-  costBody.innerHTML = "";
+  costBody.replaceChildren();
   if (!costs?.providers) return;
   for (const row of costs.providers) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${row.name}</td><td>${row.usd_per_second}</td><td>${row.takes_per_shot}</td><td>${row.billed_seconds}</td><td>$${Number(row.estimated_usd).toFixed(4)}</td>`;
+    appendCell(tr, row.name);
+    appendCell(tr, row.usd_per_second);
+    appendCell(tr, row.takes_per_shot);
+    appendCell(tr, row.billed_seconds);
+    appendCell(tr, `$${Number(row.estimated_usd).toFixed(4)}`);
     costBody.appendChild(tr);
   }
 }
@@ -75,7 +85,7 @@ function mediaUrl(absPath) {
 }
 
 function fillKeys(target, items, key) {
-  target.innerHTML = "";
+  target.replaceChildren();
   for (const item of items || []) {
     const img = document.createElement("img");
     img.src = mediaUrl(item[key] || item.path);
@@ -85,13 +95,13 @@ function fillKeys(target, items, key) {
 }
 
 function renderBadges(post) {
-  badgesEl.innerHTML = "";
+  badgesEl.replaceChildren();
   if (!post) {
     selfCheck.textContent = "no post yet";
     selfCheck.className = "pill";
     return;
   }
-  selfCheck.textContent = post.self_check === "warn" ? "spill warn" : "self-check pass";
+  selfCheck.textContent = post.self_check === "warn" ? "self-check warn" : "self-check pass";
   selfCheck.className = `pill ${post.self_check === "warn" ? "warn" : "pass"}`;
   for (const op of post.ops || []) {
     const div = document.createElement("div");

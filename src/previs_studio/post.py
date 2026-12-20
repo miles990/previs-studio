@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 
 from previs_studio.errors import PrevisError
 from previs_studio.ffmpeg_util import encode_rgb_frames, probe_video
+from previs_studio.paths import contained_path, require_safe_shot_id
 from previs_studio.previs import _font, hex_to_rgb, interpolate_keyframes, render_previs
 from previs_studio.project import default_output_dir, load_project
 
@@ -154,7 +155,7 @@ def op_patch_text(frames: list[np.ndarray], op: dict[str, Any]) -> tuple[list[np
         patched += int(np.any(region != original, axis=2).sum())
         total += int(region.shape[0] * region.shape[1])
         out.append(patched_frame)
-    ratio = (patched / (total * max(len(frames), 1))) if total else 0.0
+    ratio = (patched / total) if total else 0.0
     report = {
         "id": op["id"],
         "type": "patch_text",
@@ -324,16 +325,31 @@ OPS = {
 }
 
 
+def resample_frames(frames: list[np.ndarray], source_fps: float, target_fps: float) -> list[np.ndarray]:
+    if not frames:
+        return frames
+    if source_fps <= 0 or abs(source_fps - target_fps) < 1e-3:
+        return frames
+    duration = len(frames) / source_fps
+    count = max(1, int(round(duration * target_fps)))
+    resampled: list[np.ndarray] = []
+    last_index = len(frames) - 1
+    for index in range(count):
+        source_index = min(last_index, int(index * source_fps / target_fps))
+        resampled.append(frames[source_index])
+    return resampled
+
+
 def _split_shots(frames: list[np.ndarray], project: dict[str, Any], fps: float) -> dict[str, list[np.ndarray]]:
     shots: dict[str, list[np.ndarray]] = {}
     cursor = 0
     for shot in project["shots"]:
         count = max(1, int(round(float(shot["duration"]) * fps)))
-        shots[shot["id"]] = frames[cursor : cursor + count]
+        shots[require_safe_shot_id(shot["id"])] = frames[cursor : cursor + count]
         cursor += count
     if cursor < len(frames) and project["shots"]:
         # Keep leftover frames on the last shot (container padding).
-        last_id = project["shots"][-1]["id"]
+        last_id = require_safe_shot_id(project["shots"][-1]["id"])
         shots[last_id] = shots[last_id] + frames[cursor:]
     return shots
 
@@ -341,7 +357,7 @@ def _split_shots(frames: list[np.ndarray], project: dict[str, Any], fps: float) 
 def _resolve_source(project: dict[str, Any], project_path: Path, output: Path) -> Path:
     source = (project.get("post") or {}).get("source") or "previs"
     if source in {"previs", "output/previs.mp4"}:
-        candidate = output / "previs.mp4"
+        candidate = contained_path(output, "previs.mp4")
         if not candidate.is_file():
             render_previs(project_path, output)
         return candidate
@@ -368,17 +384,17 @@ def apply_post_ops(
     output = Path(out_dir) if out_dir else default_output_dir(project_path)
     output.mkdir(parents=True, exist_ok=True)
     source = _resolve_source(project, project_path, output)
-    frames, fps = _read_video(source)
+    frames, source_fps = _read_video(source)
     project_fps = float(project["output"]["fps"])
-    if abs(fps - project_fps) > 0.6:
-        fps = project_fps
+    frames = resample_frames(frames, source_fps, project_fps)
+    fps = project_fps
     shot_frames = _split_shots(frames, project, fps)
     reports: list[dict[str, Any]] = []
     ops = [op for op in (project.get("post") or {}).get("ops") or [] if op.get("enabled", True)]
 
     for op in ops:
         op_type = op["type"]
-        shot_id = op.get("shot") or project["shots"][-1]["id"]
+        shot_id = require_safe_shot_id(op.get("shot") or project["shots"][-1]["id"])
         if shot_id not in shot_frames or not shot_frames[shot_id]:
             raise PrevisError(
                 "Post op shot missing frames",
@@ -409,34 +425,39 @@ def apply_post_ops(
     shot_outputs = []
     width = int(project["output"]["width"])
     height = int(project["output"]["height"])
-    post_shot_dir = output / "post_shots"
+    post_shot_dir = contained_path(output, "post_shots")
     post_shot_dir.mkdir(parents=True, exist_ok=True)
-    key_dir = output / "post_keyframes"
+    key_dir = contained_path(output, "post_keyframes")
     key_dir.mkdir(parents=True, exist_ok=True)
     for shot in project["shots"]:
-        seq = shot_frames.get(shot["id"]) or []
+        shot_id = require_safe_shot_id(shot["id"])
+        seq = shot_frames.get(shot_id) or []
         if not seq:
             continue
         assembled.extend(seq)
-        shot_path = post_shot_dir / f"{shot['id']}.mp4"
+        shot_path = contained_path(output, "post_shots", f"{shot_id}.mp4")
         encode_rgb_frames(seq, shot_path, width=width, height=height, fps=fps)
-        still = key_dir / f"{shot['id']}.png"
+        still = contained_path(output, "post_keyframes", f"{shot_id}.png")
         Image.fromarray(seq[min(len(seq) // 2, len(seq) - 1)]).save(still)
-        shot_outputs.append({"id": shot["id"], "frames": len(seq), "mp4": str(shot_path), "keyframe": str(still)})
+        shot_outputs.append({"id": shot_id, "frames": len(seq), "mp4": str(shot_path), "keyframe": str(still)})
 
-    dest = output / "post.mp4"
+    dest = contained_path(output, "post.mp4")
     encode_rgb_frames(assembled, dest, width=width, height=height, fps=fps)
     spill_warnings = [r for r in reports if r.get("spill_warning")]
+    op_warnings = [r for r in reports if r.get("self_check") == "warn"]
     report = {
         "ok": True,
         "source": str(source),
+        "source_fps": source_fps,
+        "fps": fps,
         "mp4": str(dest),
         "probe": probe_video(dest),
         "ops": reports,
         "spill_warnings": spill_warnings,
-        "self_check": "warn" if spill_warnings else "pass",
+        "op_warnings": op_warnings,
+        "self_check": "warn" if spill_warnings or op_warnings else "pass",
         "shots": shot_outputs,
         "frame_count": len(assembled),
     }
-    (output / "post_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    contained_path(output, "post_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -10,8 +11,19 @@ from typing import Any, Iterable
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from previs_studio.ffmpeg_util import encode_rgb_frames, probe_video
+from previs_studio.ffmpeg_util import RgbStreamEncoder, probe_video
+from previs_studio.paths import contained_path, require_safe_shot_id
 from previs_studio.project import default_output_dir, load_project
+
+
+def project_render_fingerprint(project: dict[str, Any]) -> str:
+    payload = {
+        "output": project.get("output"),
+        "scene": project.get("scene"),
+        "shots": project.get("shots"),
+    }
+    blob = json.dumps(payload, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -325,9 +337,7 @@ def render_frame(
     lighting = _lighting(project, shot)
     camera = camera_pose(shot, t)
     image = Image.new("RGB", (width, height), palette["sky"])
-    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
-    odraw = ImageDraw.Draw(overlay)
     _draw_background(draw, width, height, palette, lighting, camera)
 
     entities: list[tuple[float, dict[str, Any], str]] = []
@@ -340,8 +350,12 @@ def render_frame(
     entities.sort(key=lambda item: item[0])
 
     zoom = camera["zoom"]
+    image_rgba = image.convert("RGBA")
     for _, entity, _kind in entities:
         pose = interpolate_keyframes(entity.get("keyframes"), t)
+        opacity = float(pose.get("opacity", 1.0))
+        if opacity <= 0:
+            continue
         depth = 0.72 + 0.45 * pose["y"]
         scale = pose["scale"] * depth * zoom
         px = pose["x"] * width - camera["x"] * zoom + camera["orbit"] * 18
@@ -350,13 +364,19 @@ def render_frame(
         accent = hex_to_rgb(entity.get("accent") or entity.get("color") or "#00E5FF")
         ink = palette["ink"]
         kind = entity.get("kind", "custom")
+        layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        layer_draw = ImageDraw.Draw(layer)
         if kind == "sign":
-            _draw_sign(odraw, px, py, scale, color, accent, entity.get("label"), entity.get("text"), ink)
+            _draw_sign(layer_draw, px, py, scale, color, accent, entity.get("label"), entity.get("text"), ink)
         else:
             drawer = DRAWERS.get(kind, _draw_custom)
-            drawer(odraw, px, py, scale, color, accent, entity.get("label"), ink)
+            drawer(layer_draw, px, py, scale, color, accent, entity.get("label"), ink)
+        if opacity < 1:
+            alpha = layer.getchannel("A").point(lambda value, factor=opacity: int(value * factor))
+            layer.putalpha(alpha)
+        image_rgba = Image.alpha_composite(image_rgba, layer)
 
-    image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
+    image = image_rgba.convert("RGB")
 
     if hud:
         hud_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -418,35 +438,50 @@ def render_previs(
     project = load_project(project_path)
     output = Path(out_dir) if out_dir else default_output_dir(project_path)
     output.mkdir(parents=True, exist_ok=True)
-    key_dir = output / "keyframes"
+    key_dir = contained_path(output, "keyframes")
     key_dir.mkdir(parents=True, exist_ok=True)
+    shots_dir = contained_path(output, "shots")
+    shots_dir.mkdir(parents=True, exist_ok=True)
     width = int(project["output"]["width"])
     height = int(project["output"]["height"])
     fps = float(project["output"]["fps"])
 
-    frames: list[np.ndarray] = []
-    shot_frames: dict[str, list[np.ndarray]] = {shot["id"]: [] for shot in project["shots"]}
-    for frame, meta in iter_previs_frames(project, hud=hud):
-        frames.append(frame)
-        shot_frames[meta["shot"]].append(frame)
-
-    mp4_path = output / "previs.mp4"
-    encode_rgb_frames(frames, mp4_path, width=width, height=height, fps=fps)
+    mp4_path = contained_path(output, "previs.mp4")
+    shot_counts = {require_safe_shot_id(shot["id"]): 0 for shot in project["shots"]}
+    shot_paths = {
+        shot_id: contained_path(output, "shots", f"{shot_id}.mp4") for shot_id in shot_counts
+    }
+    encoders: dict[str, RgbStreamEncoder] = {}
+    full = RgbStreamEncoder(mp4_path, width=width, height=height, fps=fps)
+    frame_count = 0
+    try:
+        for shot_id, dest in shot_paths.items():
+            encoders[shot_id] = RgbStreamEncoder(dest, width=width, height=height, fps=fps)
+        for frame, meta in iter_previs_frames(project, hud=hud):
+            full.write(frame)
+            encoders[meta["shot"]].write(frame)
+            shot_counts[meta["shot"]] += 1
+            frame_count += 1
+        full.close()
+        for encoder in encoders.values():
+            encoder.close()
+    except Exception:
+        full.abort()
+        for encoder in encoders.values():
+            encoder.abort()
+        raise
 
     keyframes = []
     global_offset = 0.0
     use_hud = project["output"].get("director_hud", True) if hud is None else hud
     for shot in project["shots"]:
+        shot_id = require_safe_shot_id(shot["id"])
         for t in _keyframe_times(shot):
             image = render_frame(project, shot, t, global_time=global_offset + t, hud=use_hud)
-            name = f"{shot['id']}_t{t:05.2f}.png".replace(".", "p", 1)
-            # keep a readable name: S01_t0.00.png
-            name = f"{shot['id']}_t{t:.2f}.png"
-            path = key_dir / name
+            name = f"{shot_id}_t{t:.2f}.png"
+            path = contained_path(output, "keyframes", name)
             image.save(path)
-            keyframes.append({"shot": shot["id"], "t": t, "path": str(path)})
-        shot_mp4 = output / "shots" / f"{shot['id']}.mp4"
-        encode_rgb_frames(shot_frames[shot["id"]], shot_mp4, width=width, height=height, fps=fps)
+            keyframes.append({"shot": shot_id, "t": t, "path": str(path)})
         global_offset += float(shot["duration"])
 
     probe = probe_video(mp4_path)
@@ -456,20 +491,21 @@ def render_previs(
         "output_dir": str(output),
         "mp4": str(mp4_path),
         "keyframes": keyframes,
-        "frame_count": len(frames),
+        "frame_count": frame_count,
         "width": width,
         "height": height,
         "fps": fps,
+        "fingerprint": project_render_fingerprint(project),
         "probe": probe,
         "shots": [
             {
                 "id": shot["id"],
                 "duration": shot["duration"],
-                "frames": len(shot_frames[shot["id"]]),
-                "mp4": str(output / "shots" / f"{shot['id']}.mp4"),
+                "frames": shot_counts[shot["id"]],
+                "mp4": str(shot_paths[shot["id"]]),
             }
             for shot in project["shots"]
         ],
     }
-    (output / "previs_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    contained_path(output, "previs_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report

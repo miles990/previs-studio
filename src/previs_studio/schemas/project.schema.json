@@ -159,7 +159,11 @@
       "additionalProperties": false,
       "required": ["id", "duration"],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
+        "id": {
+          "type": "string",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "description": "Filename-safe shot identifier. No slashes, '..', or absolute paths."
+        },
         "title": { "type": "string" },
         "duration": { "type": "number", "exclusiveMinimum": 0, "maximum": 120 },
         "prompt": { "type": "string" },
@@ -215,7 +219,10 @@
           "type": "string",
           "enum": ["recolor_mask", "patch_text", "tracked_overlay", "extend_shot"]
         },
-        "shot": { "type": "string" },
+        "shot": {
+          "type": "string",
+          "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
         "enabled": { "type": "boolean", "default": true }
       },
       "allOf": [

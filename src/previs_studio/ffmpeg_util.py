@@ -37,6 +37,95 @@ def require_ffprobe() -> str:
     return path
 
 
+class RgbStreamEncoder:
+    """Incremental raw-RGB → H.264 writer so callers need not buffer a whole timeline."""
+
+    def __init__(self, dest: str | Path, *, width: int, height: int, fps: float) -> None:
+        require_ffmpeg()
+        self.dest_path = Path(dest)
+        self.dest_path.parent.mkdir(parents=True, exist_ok=True)
+        self.width = width
+        self.height = height
+        self.count = 0
+        cmd = [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{width}x{height}",
+            "-r",
+            str(fps),
+            "-i",
+            "-",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            str(self.dest_path),
+        ]
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._closed = False
+
+    def write(self, frame: np.ndarray) -> None:
+        if self._closed or self.proc.stdin is None:
+            raise PrevisError("Encoder closed", "Cannot write to a closed ffmpeg encoder.", status=500, type_slug="encode-error")
+        rgb = np.ascontiguousarray(frame, dtype=np.uint8)
+        if rgb.shape[0] != self.height or rgb.shape[1] != self.width:
+            raise PrevisError(
+                "Frame size mismatch",
+                f"Expected {self.width}x{self.height}, got {rgb.shape[1]}x{rgb.shape[0]}",
+                status=500,
+                type_slug="encode-error",
+            )
+        self.proc.stdin.write(rgb.tobytes())
+        self.count += 1
+
+    def close(self) -> Path:
+        if self._closed:
+            return self.dest_path
+        self._closed = True
+        if self.proc.stdin:
+            self.proc.stdin.close()
+        stderr = self.proc.stderr.read() if self.proc.stderr else b""
+        code = self.proc.wait()
+        if code != 0 or self.count == 0:
+            raise PrevisError(
+                "ffmpeg encode failed",
+                stderr.decode("utf-8", errors="replace")[-2000:] or "no frames encoded",
+                status=500,
+                type_slug="encode-error",
+                extra={"frames": self.count},
+            )
+        return self.dest_path
+
+    def abort(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self.proc.stdin:
+                self.proc.stdin.close()
+        except Exception:
+            pass
+        self.proc.kill()
+        self.proc.wait()
+
+    def __enter__(self) -> "RgbStreamEncoder":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if exc_type is not None:
+            self.abort()
+        else:
+            self.close()
+
+
 def encode_rgb_frames(
     frames: Iterable[np.ndarray],
     dest: str | Path,
@@ -45,59 +134,14 @@ def encode_rgb_frames(
     height: int,
     fps: float,
 ) -> Path:
-    require_ffmpeg()
-    dest_path = Path(dest)
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        "ffmpeg",
-        "-y",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "rgb24",
-        "-s",
-        f"{width}x{height}",
-        "-r",
-        str(fps),
-        "-i",
-        "-",
-        "-an",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        str(dest_path),
-    ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert proc.stdin is not None
-    count = 0
+    encoder = RgbStreamEncoder(dest, width=width, height=height, fps=fps)
     try:
         for frame in frames:
-            rgb = np.ascontiguousarray(frame, dtype=np.uint8)
-            if rgb.shape[0] != height or rgb.shape[1] != width:
-                raise PrevisError(
-                    "Frame size mismatch",
-                    f"Expected {width}x{height}, got {rgb.shape[1]}x{rgb.shape[0]}",
-                    status=500,
-                    type_slug="encode-error",
-                )
-            proc.stdin.write(rgb.tobytes())
-            count += 1
-    finally:
-        proc.stdin.close()
-    stderr = proc.stderr.read() if proc.stderr else b""
-    code = proc.wait()
-    if code != 0 or count == 0:
-        raise PrevisError(
-            "ffmpeg encode failed",
-            stderr.decode("utf-8", errors="replace")[-2000:] or "no frames encoded",
-            status=500,
-            type_slug="encode-error",
-            extra={"frames": count},
-        )
-    return dest_path
+            encoder.write(frame)
+        return encoder.close()
+    except Exception:
+        encoder.abort()
+        raise
 
 
 def probe_video(path: str | Path) -> dict:

@@ -16,6 +16,10 @@ def test_web_ui_and_api(tmp_path: Path):
     assert home.status_code == 200
     assert "previs-studio" in home.text
     assert "project.yaml" in home.text
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    assert "innerHTML" not in script.text
+    assert "textContent" in script.text
 
     manifest = client.get("/api/manifest")
     assert manifest.status_code == 200
