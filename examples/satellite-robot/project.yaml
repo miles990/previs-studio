@@ -174,12 +174,13 @@ post:
     - id: patch-sign
       type: patch_text
       shot: S02
-      roi: [0.58, 0.47, 0.20, 0.15]
+      roi: [0.623, 0.512, 0.114, 0.062]
+      roi_end: [0.611, 0.475, 0.138, 0.078]
       text: "SATCOM-7"
       fill: "#3A2A1C"
       color: "#F4EFE6"
       font_size: 26
-      inpaint: true
+      inpaint: false
     - id: track-tool-glow
       type: tracked_overlay
       shot: S03

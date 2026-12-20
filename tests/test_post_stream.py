@@ -146,3 +146,18 @@ def test_perspective_sign_protects_corners():
     assert report["fits"]
     assert out[0][50, 100].any()
     assert not out[0][:10, :30].any()
+
+
+def test_zoom_patch_stays_inside_sign():
+    from pathlib import Path
+    from previs_studio.project import load_project
+    from previs_studio.post import _transform
+    data = load_project(Path(__file__).parents[1]/"examples/satellite-robot/project.yaml")
+    op = data["post"]["ops"][1]
+    plate = np.zeros((540, 960, 3), np.uint8)
+    for i, result in enumerate(_transform(iter([plate]*60), op, 24, {}, 2.5)):
+        u = i / 60
+        scale = 70 * 1.2 * (0.72 + 0.45 * 0.70) * (1 + 0.18*u*u*(3-2*u))
+        y, x = np.where(result.any(axis=2))
+        assert abs(x-652.8).max() < 0.7*scale-3
+        assert y.min() > 378-1.25*scale+3 and y.max() < 378-0.7*scale-3

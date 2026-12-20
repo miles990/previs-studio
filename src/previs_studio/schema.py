@@ -123,6 +123,12 @@ def _semantic_errors(data: dict[str, Any]) -> list[str]:
         if op_map is None:
             errors.append("Each post op must be a mapping")
             continue
+        if "roi_end" in op_map:
+            if op_map.get("track") or not op_map.get("roi") or op_map["type"] not in ("patch_text","recolor_mask"):
+                errors.append("roi_end requires a manual text or recolor region without tracking")
+            x, y, w, h = op_map["roi_end"]
+            if w <= 0 or h <= 0 or x+w > 1.000001 or y+h > 1.000001:
+                errors.append("End region must fit inside the image")
         roi = op_map.get("roi")
         if isinstance(roi, list) and len(roi) == 4 and all(isinstance(x, (int, float)) for x in roi):
             x, y, w, h = roi

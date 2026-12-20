@@ -477,7 +477,7 @@ def apply_post_ops(
                         if op["type"] == "extend_shot":
                             stream = _extend(stream, op, fps, report)
                         else:
-                            stream = _transform(stream, op, fps, report)
+                            stream = _transform(stream, op, fps, report, shot["duration"])
                 path = contained_path(output, "post_shots", sid + ".mp4")
                 still = contained_path(output, "post_keyframes", sid + ".png")
                 comparison = contained_path(
@@ -620,7 +620,7 @@ def _ocr(image, text):
     )
 
 
-def _transform(frames, op, fps, report):
+def _transform(frames, op, fps, report, duration=None):
     reference = None
     totals = {}
     centers = []
@@ -637,6 +637,10 @@ def _transform(frames, op, fps, report):
         )
     for count, frame in enumerate(frames, 1):
         active = op
+        if "roi_end" in op and duration:
+            u = min(1, (count - 1) / (fps * duration))
+            blend = u*u*(3 - 2*u)
+            active = dict(op, roi=[a + (b-a)*blend for a,b in zip(op["roi"], op["roi_end"])])
         if op["type"] == "tracked_overlay":
             if reference is None:
                 reference = frame
