@@ -1,215 +1,780 @@
-const yamlEl = document.getElementById("yaml");
-const errorsEl = document.getElementById("errors");
-const validateStatus = document.getElementById("validate-status");
-const schemaPill = document.getElementById("schema-pill");
-const jobStatus = document.getElementById("job-status");
-const badgesEl = document.getElementById("badges");
-const selfCheck = document.getElementById("self-check");
-const costBody = document.querySelector("#cost-table tbody");
-
-let validateTimer = null;
-
-function showOnboarding() {
-  const overlay = document.getElementById("onboard");
-  if (!localStorage.getItem("previs-studio-onboarded")) {
-    overlay.hidden = false;
-  }
-  document.getElementById("onboard-dismiss").onclick = () => {
-    localStorage.setItem("previs-studio-onboarded", "1");
-    overlay.hidden = true;
-  };
+"use strict";
+const $ = (id) => document.getElementById(id);
+function element(parent, tag, text, props = {}) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  Object.assign(el, props);
+  parent.append(el);
+  return el;
 }
-
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const text = await response.text();
-  let data = {};
-  try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
-  if (!response.ok) {
-    const err = new Error(data.detail || data.title || response.statusText);
-    err.payload = data;
-    throw err;
-  }
-  return data;
-}
-
-function setBusy(busy, label) {
-  for (const id of ["btn-previs", "btn-pack", "btn-post", "btn-save", "btn-validate"]) {
-    document.getElementById(id).disabled = busy;
-  }
-  if (label) jobStatus.textContent = label;
-}
-
-function renderErrors(payload) {
-  const errors = payload?.errors || [];
-  if (!errors.length && payload?.detail) {
-    errorsEl.hidden = false;
-    errorsEl.textContent = payload.detail;
-    return;
-  }
-  if (!errors.length) {
-    errorsEl.hidden = true;
-    errorsEl.textContent = "";
-    return;
-  }
-  errorsEl.hidden = false;
-  errorsEl.textContent = errors.map((e) => `${e.path}: ${e.message}`).join("\n");
-}
-
-function appendCell(rowEl, value) {
-  const td = document.createElement("td");
-  td.textContent = value == null ? "" : String(value);
-  rowEl.appendChild(td);
-}
-
-function renderCosts(costs) {
-  costBody.replaceChildren();
-  if (!costs?.providers) return;
-  for (const row of costs.providers) {
-    const tr = document.createElement("tr");
-    appendCell(tr, row.name);
-    appendCell(tr, row.usd_per_second);
-    appendCell(tr, row.takes_per_shot);
-    appendCell(tr, row.billed_seconds);
-    appendCell(tr, `$${Number(row.estimated_usd).toFixed(4)}`);
-    costBody.appendChild(tr);
-  }
-}
-
-function mediaUrl(absPath) {
-  if (!absPath) return "";
-  const normalized = String(absPath).replaceAll("\\", "/");
-  const idx = normalized.lastIndexOf("/output/");
-  const rel = idx >= 0 ? normalized.slice(idx + "/output/".length) : normalized.split("/").pop();
-  return `/media/${rel}?t=${Date.now()}`;
-}
-
-function fillKeys(target, items, key) {
-  target.replaceChildren();
-  for (const item of items || []) {
-    const img = document.createElement("img");
-    img.src = mediaUrl(item[key] || item.path);
-    img.alt = item.shot || item.id || "keyframe";
-    target.appendChild(img);
-  }
-}
-
-function renderBadges(post) {
-  badgesEl.replaceChildren();
-  if (!post) {
-    selfCheck.textContent = "no post yet";
-    selfCheck.className = "pill";
-    return;
-  }
-  selfCheck.textContent = post.self_check === "warn" ? "self-check warn" : "self-check pass";
-  selfCheck.className = `pill ${post.self_check === "warn" ? "warn" : "pass"}`;
-  for (const op of post.ops || []) {
-    const div = document.createElement("div");
-    const warn = op.spill_warning || op.self_check === "warn";
-    div.className = `badge ${warn ? "warn" : "pass"}`;
-    if (op.type === "recolor_mask") {
-      div.textContent = `${op.id}: recolor ratio ${op.changed_pixel_ratio} · ${op.spill_warning ? "SPILL WARNING" : "spill pass"}`;
-    } else {
-      div.textContent = `${op.id}: ${op.type} · ${op.self_check || "done"}`;
-    }
-    badgesEl.appendChild(div);
-  }
-}
-
-async function refreshStatus() {
-  const status = await api("/api/status");
-  if (status.previs_mp4) {
-    document.getElementById("previs-video").src = `/media/previs.mp4?t=${Date.now()}`;
-  }
-  if (status.post_mp4) {
-    document.getElementById("post-video").src = `/media/post.mp4?t=${Date.now()}`;
-  }
-  fillKeys(document.getElementById("previs-keys"), status.previs?.keyframes, "path");
-  fillKeys(document.getElementById("post-keys"), status.post?.shots, "keyframe");
-  renderBadges(status.post);
-  renderCosts(status.costs || status.production_pack?.costs);
-}
-
-async function validateLive() {
-  try {
-    const report = await api("/api/validate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ yaml: yamlEl.value }),
-    });
-    validateStatus.textContent = `Valid · ${report.shot_count} shots · ${report.duration_seconds}s`;
-    schemaPill.textContent = `schema ${report.schema_version}`;
-    renderErrors(null);
-    return true;
-  } catch (err) {
-    validateStatus.textContent = "Schema errors";
-    renderErrors(err.payload || { detail: err.message });
-    return false;
-  }
-}
-
-async function loadProject() {
-  const data = await api("/api/project");
-  yamlEl.value = data.yaml;
-  renderCosts(data.costs);
-  if (data.validation) {
-    validateStatus.textContent = `Valid · ${data.validation.shot_count} shots · ${data.validation.duration_seconds}s`;
-    schemaPill.textContent = `schema ${data.validation.schema_version}`;
-  } else if (data.error) {
-    validateStatus.textContent = "Schema errors";
-    renderErrors(data.error);
-  }
-  await refreshStatus();
-}
-
-async function saveYaml() {
-  const ok = await validateLive();
-  if (!ok) throw new Error("Save blocked by validation");
-  await api("/api/project", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ yaml: yamlEl.value }),
+const button = (parent, text, onclick, active = false) =>
+  element(parent, "button", text, {
+    onclick,
+    className: active ? "active" : "",
   });
+const cuts = ["lonely", "tense", "warm"];
+let project,
+  index = 0,
+  frame = 0,
+  playing = false,
+  compare = false,
+  repair = false,
+  selected = 0,
+  revision = 0;
+let history = [],
+  future = [],
+  saved = "",
+  yaml = "",
+  original = "",
+  pendingDemo = false;
+const shot = () => project.shots[index],
+  fps = () => project.output.fps;
+const size = (s) => Math.max(1, Math.round(s.duration * fps()));
+const offset = (i) =>
+  project.shots.slice(0, i).reduce((n, s) => n + size(s), 0);
+const clamp = (v, a, b) => Math.max(a, Math.min(v, b));
+function status(text, error = false) {
+  $("status").textContent = text;
+  $("status").className = error ? "error" : "";
+  if ($("sheet").open) $("notice").textContent = error ? text : "";
 }
-
-async function runJob(path, label) {
-  setBusy(true, label);
-  try {
-    await saveYaml();
-    const result = await api(path, { method: "POST" });
-    jobStatus.textContent = `${label.replace("…", "")} complete`;
-    if (result.costs) renderCosts(result.costs);
-    await refreshStatus();
-  } catch (err) {
-    jobStatus.textContent = err.payload?.detail || err.message;
-    renderErrors(err.payload || { detail: err.message });
-  } finally {
-    setBusy(false);
-  }
-}
-
-yamlEl.addEventListener("input", () => {
-  clearTimeout(validateTimer);
-  validateTimer = setTimeout(validateLive, 280);
+window.addEventListener("unhandledrejection", (e) => {
+  stop();
+  status(e.reason.message, true);
 });
-document.getElementById("btn-validate").onclick = validateLive;
-document.getElementById("btn-save").onclick = async () => {
-  setBusy(true, "Saving project.yaml…");
-  try {
-    await saveYaml();
-    jobStatus.textContent = "Saved project.yaml";
-  } catch (err) {
-    jobStatus.textContent = err.payload?.detail || err.message;
-    renderErrors(err.payload || { detail: err.message });
-  } finally {
-    setBusy(false);
+async function request(path, body, method = "POST") {
+  const options =
+    body instanceof FormData
+      ? { method, body }
+      : body
+        ? {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : {};
+  const r = await fetch("/api/" + path, options);
+  if (!r.ok) {
+    const data = await r.json();
+    throw Error(
+      data.errors?.map((e) => e.path + " " + e.message).join(" · ") ||
+        JSON.stringify(data.detail || data.title),
+    );
+  }
+  return path === "frame" ? r.blob() : r.json();
+}
+function snapshot() {
+  return { project: structuredClone(project), index, frame, yaml, pendingDemo };
+}
+function commit(fn) {
+  stop();
+  const before = snapshot();
+  fn();
+  history.push(before);
+  if (history.length > 80) history.shift();
+  future = [];
+  yaml = "";
+  refresh();
+}
+function restore(from, to) {
+  if (!from.length) return;
+  stop();
+  to.push(snapshot());
+  const item = from.pop();
+  ({ project, index, frame, yaml, pendingDemo } = item);
+  compare = false;
+  refresh();
+}
+$("undo").onclick = () => restore(history, future);
+$("redo").onclick = () => restore(future, history);
+function dirty() {
+  return JSON.stringify(project) !== saved || (yaml && yaml !== original);
+}
+function updateState() {
+  $("state").textContent = dirty() ? "Edited" : "Saved";
+  $("undo").disabled = !history.length;
+  $("redo").disabled = !future.length;
+}
+window.onbeforeunload = (e) => {
+  if (project && dirty()) {
+    e.preventDefault();
+    e.returnValue = true;
   }
 };
-document.getElementById("btn-previs").onclick = () => runJob("/api/previs", "Rendering previs…");
-document.getElementById("btn-pack").onclick = () => runJob("/api/pack", "Building production pack…");
-document.getElementById("btn-post").onclick = () => runJob("/api/post", "Applying post ops…");
-
-showOnboarding();
-loadProject().catch((err) => {
-  validateStatus.textContent = err.message;
-});
+function stop() {
+  playing = false;
+  $("play").textContent = "▶";
+}
+function jump(n) {
+  frame = clamp(n, 0, offset(project.shots.length) - 1);
+  let next = 0;
+  while (frame >= offset(next + 1)) next++;
+  if (next !== index) {
+    index = next;
+    selected = 0;
+    layout();
+  }
+  return paint();
+}
+function selectShot(i) {
+  stop();
+  jump(offset(i));
+}
+function refresh() {
+  revision++;
+  updateState();
+  $("title").textContent = project.project.title;
+  $("count").textContent = project.shots.length;
+  $("spec").textContent =
+    project.output.width +
+    " × " +
+    project.output.height +
+    "   /   " +
+    fps() +
+    " FPS";
+  $("shots").replaceChildren();
+  $("timeline").replaceChildren();
+  project.shots.forEach((s, i) => {
+    const b = button($("shots"), "", () => selectShot(i));
+    const img = element(b, "img", "", { alt: s.title || s.id });
+    element(b, "small", s.duration + "s");
+    element(b, "span", s.id + "  " + (s.title || ""));
+    thumbnail(img, i, revision);
+    const clip = button($("timeline"), s.id, () => selectShot(i));
+    clip.style.flex = size(s) + " 0 0";
+    element(clip, "em", "");
+  });
+  $("seek").max = offset(project.shots.length) - 1;
+  $("length").textContent =
+    (offset(project.shots.length) / fps()).toFixed(1) + "s";
+  frame = clamp(frame, offset(index), offset(index + 1) - 1);
+  layout();
+  paint();
+}
+let queue = Promise.resolve();
+function thumbnail(img, i, rev) {
+  queue = queue
+    .then(async () => {
+      if (rev !== revision) return;
+      const blob = await request("frame", {
+        project,
+        index: i,
+        t: project.shots[i].duration * 0.55,
+      });
+      if (rev !== revision) return;
+      const url = URL.createObjectURL(blob);
+      img.onload = () => URL.revokeObjectURL(url);
+      img.src = url;
+    })
+    .catch((e) => status(e.message, true));
+}
+function layout() {
+  roi = null;
+  $("shot").textContent = shot().id;
+  $("shotName").textContent = shot().title || shot().prompt || "";
+  for (const list of ["shots", "timeline"])
+    Array.from($(list).children).forEach((b, i) =>
+      b.classList.toggle("active", i === index),
+    );
+  $("beats").replaceChildren();
+  for (const beat of shot().beats || [])
+    button($("beats"), beat.label + " · " + beat.t + "s", () => {
+      stop();
+      jump(
+        Math.min(
+          offset(index + 1) - 1,
+          offset(index) + Math.round(beat.t * fps()),
+        ),
+      );
+    });
+  $("compare").disabled = !shot().stage;
+  $("compare").textContent = compare ? "Single view" : "Compare cuts";
+  $("screens").replaceChildren();
+  $("screens").className = compare && shot().stage ? "multi" : "";
+  for (const cut of compare && shot().stage ? cuts : [null]) {
+    const fig = element($("screens"), "figure", "");
+    const canvas = element(fig, "canvas", "");
+    if (cut)
+      button(
+        fig,
+        "Use " + cut,
+        () => {
+          compare = false;
+          commit(() => (shot().stage.cut = cut));
+        },
+        shot().stage.cut === cut,
+      );
+    else draggable(canvas);
+  }
+  inspector();
+}
+let ticket = 0;
+async function paint() {
+  const current = ++ticket;
+  $("seek").value = frame;
+  $("clock").textContent = (frame / fps()).toFixed(2) + "s";
+  Array.from($("timeline").children).forEach((clip, i) => {
+    clip.lastChild.hidden = i !== index;
+    clip.lastChild.style.left =
+      (100 * (frame - offset(i))) / size(shot()) + "%";
+  });
+  const t = (frame - offset(index)) / fps();
+  const canvases = Array.from($("screens").querySelectorAll("canvas"));
+  const images = await Promise.all(
+    canvases.map(async (_, i) => {
+      const draft = structuredClone(project);
+      if (canvases.length === 3) draft.shots[index].stage.cut = cuts[i];
+      return createImageBitmap(
+        await request("frame", { project: draft, index, t }),
+      );
+    }),
+  );
+  images.forEach((img, i) => {
+    const c = canvases[i];
+    if (ticket === current) {
+      c.width = img.width;
+      c.height = img.height;
+      c.getContext("2d").drawImage(img, 0, 0);
+    }
+    img.close();
+  });
+}
+$("seek").oninput = (e) => {
+  stop();
+  jump(+e.target.value);
+};
+$("back").onclick = () => {
+  stop();
+  jump(frame - 1);
+};
+$("forward").onclick = () => {
+  stop();
+  jump(frame + 1);
+};
+$("play").onclick = async () => {
+  if (playing) return stop();
+  playing = true;
+  $("play").textContent = "Ⅱ";
+  const last = offset(project.shots.length) - 1;
+  const first = frame >= last ? 0 : frame,
+    start = performance.now();
+  while (playing) {
+    const n = Math.min(
+      last,
+      first + Math.floor(((performance.now() - start) * fps()) / 1000),
+    );
+    await jump(n);
+    if (n === last) {
+      stop();
+      break;
+    }
+    await new Promise(requestAnimationFrame);
+  }
+};
+$("compare").onclick = () => {
+  compare = !compare;
+  layout();
+  paint();
+};
+$("full").onclick = () => $("viewer").requestFullscreen();
+document.onkeydown = (e) => {
+  if ($("sheet").open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    $(e.shiftKey ? "redo" : "undo").click();
+  }
+  if (e.code === "Space" && e.target.tagName !== "BUTTON") {
+    e.preventDefault();
+    $("play").click();
+  }
+};
+$("duplicate").onclick = () =>
+  commit(() => {
+    const copy = structuredClone(shot());
+    copy.id = "S" + Date.now();
+    project.shots.splice(++index, 0, copy);
+    frame = offset(index);
+  });
+const objects = () => [...(shot().actors || []), ...(shot().props || [])];
+function inspector() {
+  const el = $("inspector"),
+    s = shot();
+  el.replaceChildren();
+  $("repair").classList.toggle("active", repair);
+  $("direct").classList.toggle("active", !repair);
+  function field(title, value, fn, options = {}) {
+    const label = element(el, "label", title);
+    const input = element(
+      label,
+      Array.isArray(options) ? "select" : "input",
+      "",
+      Array.isArray(options) ? {} : options,
+    );
+    if (Array.isArray(options))
+      for (const v of options) element(input, "option", v, { value: v });
+    input.value = value;
+    if (input.type === "range")
+      input.oninput = () =>
+        (label.firstChild.textContent = title + " " + input.value);
+    input.onchange = () => {
+      if (!input.checkValidity() || !input.value) {
+        input.reportValidity();
+        return;
+      }
+      commit(() =>
+        fn(
+          ["number", "range"].includes(input.type) ? +input.value : input.value,
+        ),
+      );
+    };
+  }
+  const number = (name, v, fn, min, max, step = 0.01) =>
+    field(name, v, fn, { type: "number", min, max, step });
+  if (repair) return repairPanel(el, field);
+  element(el, "h2", "Shot");
+  field("Title", s.title || s.id, (v) => (s.title = v));
+  number("Length · s", s.duration, (v) => (s.duration = v), 0.01, 120);
+  if (s.stage) {
+    const a = s.stage;
+    element(el, "h2", "Camera");
+    field("Cut", a.cut || "warm", (v) => (a.cut = v), cuts);
+    number("Lens · mm", a.lens ?? 50, (v) => (a.lens = v), 24, 85, 1);
+    number("Yaw · °", a.yaw ?? 0, (v) => (a.yaw = v), -30, 30);
+    element(el, "h2", "Performance");
+    field("Action", a.action || "hold", (v) => (a.action = v), [
+      "walk",
+      "look",
+      "repair",
+      "hold",
+    ]);
+    number("Pause · s", a.pause ?? 0.5, (v) => (a.pause = v), 0, 3);
+    number("Position", a.x ?? 0, (v) => (a.x = v), -0.1, 0.2);
+    field(
+      "Visor · all shots",
+      project.assets?.visor || "#00e5ff",
+      (v) => ((project.assets ??= {}).visor = v),
+      { type: "color" },
+    );
+    element(
+      el,
+      "p",
+      "Drag horizontally to place the robot. Drag vertically to change yaw.",
+    );
+  } else {
+    element(el, "h2", "Camera");
+    field(
+      "Move",
+      s.camera?.move || "static",
+      (v) => ((s.camera ??= {}).move = v),
+      ["static", "pan", "zoom", "orbit"],
+    );
+    for (const key of ["from", "to"])
+      number(
+        key + " · zoom",
+        s.camera?.[key]?.zoom ?? 1,
+        (v) => (((s.camera ??= { move: "zoom" })[key] ??= {}).zoom = v),
+        0.01,
+        10,
+      );
+    element(el, "h2", "Blocking");
+    const items = objects();
+    if (selected >= items.length) selected = 0;
+    items.forEach((obj, i) =>
+      button(
+        el,
+        obj.label || obj.id,
+        () => {
+          selected = i;
+          inspector();
+        },
+        selected === i,
+      ),
+    );
+    const obj = items[selected];
+    if (obj) {
+      field("Color", obj.color || "#ffffff", (v) => (obj.color = v), {
+        type: "color",
+      });
+      element(
+        el,
+        "p",
+        "Drag on the frame to shift the selected object’s motion path.",
+      );
+    }
+  }
+  field(
+    "Director HUD",
+    project.output.director_hud === false ? "Off" : "On",
+    (v) => (project.output.director_hud = v === "On"),
+    ["On", "Off"],
+  );
+}
+$("direct").onclick = () => {
+  repair = false;
+  layout();
+  paint();
+};
+$("repair").onclick = () => {
+  repair = true;
+  compare = false;
+  layout();
+  paint();
+};
+let roi = null;
+function draggable(c) {
+  c.onpointerdown = (e) => {
+    stop();
+    const rect = c.getBoundingClientRect();
+    const scale = Math.min(rect.width / c.width, rect.height / c.height);
+    const point = (ev) => [
+      clamp(
+        0.5 + (ev.clientX - rect.left - rect.width / 2) / (scale * c.width),
+        0,
+        1,
+      ),
+      clamp(
+        0.5 + (ev.clientY - rect.top - rect.height / 2) / (scale * c.height),
+        0,
+        1,
+      ),
+    ];
+    const [x, y] = point(e);
+    const ctx = c.getContext("2d");
+    const still = ctx.getImageData(0, 0, c.width, c.height);
+    c.setPointerCapture(e.pointerId);
+    c.onpointermove = (ev) => {
+      const [u, v] = point(ev);
+      ctx.putImageData(still, 0, 0);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#c7f474";
+      ctx.beginPath();
+      if (repair)
+        ctx.rect(
+          x * c.width,
+          y * c.height,
+          (u - x) * c.width,
+          (v - y) * c.height,
+        );
+      else {
+        ctx.moveTo(x * c.width, y * c.height);
+        ctx.lineTo(u * c.width, v * c.height);
+      }
+      ctx.stroke();
+    };
+    c.onpointerup = (ev) => {
+      c.onpointermove = null;
+      const [u, v] = point(ev);
+      if (repair) {
+        if (Math.abs(x - u) < 0.01 || Math.abs(y - v) < 0.01) return;
+        roi = [
+          Math.min(x, u),
+          Math.min(y, v),
+          Math.abs(x - u),
+          Math.abs(y - v),
+        ];
+        inspector();
+        return;
+      }
+      const s = shot(),
+        obj = objects()[selected];
+      if (s.stage)
+        commit(() => {
+          s.stage.x = +clamp(
+            (s.stage.x || 0) + (u - x) * 0.5,
+            -0.1,
+            0.2,
+          ).toFixed(2);
+          s.stage.yaw = Math.round(
+            clamp((s.stage.yaw || 0) + (y - v) * 60, -30, 30),
+          );
+        });
+      else if (obj?.keyframes)
+        commit(() => {
+          for (const k of obj.keyframes) {
+            k.x = +clamp((k.x ?? 0.5) + u - x, 0, 1).toFixed(3);
+            k.y = +clamp((k.y ?? 0.5) + v - y, 0, 1).toFixed(3);
+          }
+        });
+    };
+  };
+}
+function repairPanel(el, field) {
+  element(el, "h2", "Source");
+  element(el, "p", project.post?.source || "previs");
+  const input = element(el, "input", "", { type: "file", accept: "video/*" });
+  input.style.width = "100%";
+  input.onchange = async () => {
+    const data = new FormData();
+    data.append("file", input.files[0]);
+    const { source } = await request("import", data);
+    commit(() => ((project.post ??= { ops: [] }).source = source));
+  };
+  button(el, "Use previs", () =>
+    commit(() => ((project.post ??= { ops: [] }).source = "previs")),
+  );
+  element(
+    el,
+    "p",
+    "Drag a rectangle on the previs guide. Match external framing before applying. Run Post in Export to inspect the result.",
+  );
+  if (roi) {
+    element(
+      el,
+      "h2",
+      "Region · " + roi.map((v) => Math.round(v * 100)).join(" / ") + " %",
+    );
+    const add = (op) =>
+      commit(() => {
+        const post = (project.post ??= { source: "previs" });
+        (post.ops ??= []).push({
+          ...op,
+          roi,
+          id: "edit-" + Date.now(),
+          shot: shot().id,
+        });
+        roi = null;
+      });
+    button(el, "＋ Track amber recolor", () =>
+      add({
+        type: "recolor_mask",
+        track: true,
+        hsv_low: [75, 60, 50],
+        hsv_high: [110, 255, 255],
+        target_hsv: [18, 200, 255],
+      }),
+    );
+    button(el, "＋ Track text patch", () =>
+      add({ type: "patch_text", track: true, text: "RELAY" }),
+    );
+    button(el, "＋ Track glow", () =>
+      add({ type: "tracked_overlay", mode: "template", overlay: "glow" }),
+    );
+  }
+  for (const op of project.post?.ops || []) {
+    if ((op.shot || project.shots.at(-1).id) !== shot().id) continue;
+    element(el, "h2", op.type);
+    field(
+      "Enabled",
+      op.enabled === false ? "No" : "Yes",
+      (v) => (op.enabled = v === "Yes"),
+      ["Yes", "No"],
+    );
+    if (op.type === "patch_text") field("Text", op.text, (v) => (op.text = v));
+    if (op.type === "recolor_mask")
+      for (const k of ["hsv_low", "hsv_high", "target_hsv"])
+        field(k, op[k].join(","), (v) => (op[k] = v.split(",").map(Number)), {
+          pattern: "[0-9]{1,3},[0-9]{1,3},[0-9]{1,3}",
+        });
+    if (roi && op.roi)
+      button(el, "Replace region", () =>
+        commit(() => {
+          op.roi = roi;
+          roi = null;
+        }),
+      );
+    button(el, "Remove edit", () =>
+      commit(() => project.post.ops.splice(project.post.ops.indexOf(op), 1)),
+    );
+  }
+}
+function dialog(title) {
+  stop();
+  $("heading").textContent = title;
+  $("notice").textContent = "";
+  $("content").replaceChildren();
+  $("sheet").showModal();
+  return $("content");
+}
+$("close").onclick = () => $("sheet").close();
+$("sheet").onclose = () => $("content").replaceChildren();
+async function source() {
+  return yaml || (await request("dump", { project })).yaml;
+}
+function editSource(text) {
+  const el = dialog("Advanced · project.yaml");
+  const area = element(el, "textarea", "", { value: text, spellcheck: false });
+  button(el, "Validate & apply to draft", async () => {
+    const data = await request("parse", { yaml: area.value });
+    if (project)
+      commit(() => {
+        project = data.project;
+        frame = index = 0;
+      });
+    else {
+      project = data.project;
+      refresh();
+    }
+    yaml = area.value;
+    updateState();
+    $("sheet").close();
+    status(data.continuity?.join(" · ") || "Valid project");
+  });
+}
+$("advanced").onclick = async () => editSource(await source());
+$("demo").onclick = async () => {
+  const relay = await request("relay");
+  commit(() => {
+    project = relay;
+    pendingDemo = true;
+    index = 0;
+    frame = Math.floor(size(shot()) * 0.55);
+  });
+  status(
+    "Relay draft · Save or Export replaces the open project. Undo to return.",
+  );
+};
+$("command").onsubmit = async (e) => {
+  e.preventDefault();
+  const rev = revision,
+    i = index;
+  const draft = await request("direct", {
+    project,
+    index,
+    text: $("text").value,
+  });
+  if (rev !== revision || i !== index)
+    return status("Shot changed. Preview again.", true);
+  const el = dialog("Director · " + shot().id);
+  element(el, "p", draft.changes.join(" · "));
+  const previews = element(el, "div", "", { className: "row" });
+  for (const [label, p] of [
+    ["Original", project],
+    ["Proposed", draft.project],
+  ]) {
+    const fig = element(previews, "figure", "");
+    const t = Math.min((frame - offset(i)) / fps(), p.shots[i].duration);
+    const blob = await request("frame", { project: p, index: i, t });
+    const url = URL.createObjectURL(blob);
+    const img = element(fig, "img", "", { src: url, alt: label });
+    img.onload = () => URL.revokeObjectURL(url);
+    img.style.width = "100%";
+    element(fig, "span", label);
+  }
+  button(el, "Apply to draft", () => {
+    commit(() => (project = draft.project));
+    $("sheet").close();
+    $("text").value = "";
+  });
+};
+async function save() {
+  if (
+    pendingDemo &&
+    !confirm("Replace the open project.yaml with this Relay draft?")
+  )
+    throw Error("Save cancelled");
+  const text = await source();
+  const latest = await request("project");
+  if (latest.yaml !== original)
+    throw Error("File changed on disk. Copy your YAML before reloading.");
+  const check = await request("parse", { yaml: text });
+  await request("project", { yaml: text }, "PUT");
+  pendingDemo = false;
+  original = yaml = text;
+  saved = JSON.stringify(project);
+  updateState();
+  status(check.continuity?.join(" · ") || "Saved project.yaml");
+  return check.continuity || [];
+}
+$("save").onclick = async () => {
+  const el = dialog("Saving project.yaml");
+  try {
+    await save();
+    $("sheet").close();
+  } catch (e) {
+    status(e.message, true);
+  }
+};
+function watch(el, key) {
+  element(el, "video", "", {
+    src: "/media/" + key + ".mp4?t=" + Date.now(),
+    controls: true,
+  });
+  element(el, "a", "Download " + key + ".mp4", {
+    href: "/media/" + key + ".mp4",
+    download: key + ".mp4",
+  });
+}
+$("export").onclick = async () => {
+  const el = dialog("Export · local render");
+  element(
+    el,
+    "p",
+    "Each job saves the current project.yaml first. No paid generation.",
+  );
+  for (const [label, path] of [
+    ["Render previs", "previs"],
+    ["Build production pack", "pack"],
+    ["Run post", "post"],
+  ]) {
+    button(el, label, async () => {
+      $("close").disabled = true;
+      $("sheet").oncancel = (e) => e.preventDefault();
+      el.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      const info = element(el, "p", "Saving…");
+      try {
+        const warnings = await save();
+        info.textContent = label + "…";
+        const result = await request(path, {});
+        info.textContent = ["Complete", ...warnings].join(" · ");
+        if (path === "pack") {
+          element(el, "a", "Download production pack ↓", {
+            href: "/api/download",
+            download: "pack.zip",
+          });
+        } else {
+          if (path === "post") {
+            element(
+              el,
+              "p",
+              "Visual review required · automated checks " + result.self_check,
+            );
+            for (const op of result.ops)
+              element(
+                el,
+                "p",
+                [op.id, op.self_check, ...(op.review_reasons || [])].join(
+                  " · ",
+                ),
+              );
+          }
+          watch(el, path);
+        }
+      } catch (e) {
+        info.textContent = e.message;
+      } finally {
+        el.querySelectorAll("button").forEach((b) => (b.disabled = false));
+        $("close").disabled = false;
+        $("sheet").oncancel = null;
+      }
+    });
+  }
+  const data = await request("status");
+  for (const row of data.costs?.providers || [])
+    element(
+      el,
+      "p",
+      row.name +
+        " · " +
+        row.billed_seconds +
+        "s · $" +
+        row.estimated_usd +
+        " (on disk)",
+    );
+  for (const key of ["previs", "post"])
+    if (data[key + "_mp4"])
+      button(el, "Review last " + key + " on disk", () => watch(el, key));
+};
+async function init() {
+  const data = await request("project");
+  original = yaml = data.yaml;
+  if (data.error) return editSource(yaml);
+  const parsed = await request("parse", { yaml });
+  project = parsed.project;
+  saved = JSON.stringify(project);
+  refresh();
+  status(
+    parsed.continuity?.join(" · ") ||
+      "Draft monitor · Space to play · Export for full playback with audio",
+  );
+}
+init();
