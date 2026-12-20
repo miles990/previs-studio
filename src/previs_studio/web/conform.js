@@ -57,7 +57,8 @@ window.conform = function conform(root, item) {
     button(bar,"+1 格",()=>seek(frame+1));
     const scrub=node(bar,"input",null,{type:"range",min:0,max:0,value:0,step:1,className:"cf-scrub",ariaLabel:"影片時間軸"});
     const output=node(bar,"output","讀取中…");
-    const sound=button(bar,"開啟聲音",()=>{
+    clock.muted=false;
+    const sound=button(bar,"靜音",()=>{
       clock.muted=!clock.muted;
       sound.textContent=clock.muted?"開啟聲音":"靜音";
     });
@@ -127,6 +128,10 @@ window.conform = function conform(root, item) {
       } catch { if(alive) warning.textContent="影片無法播放。請檢查格式或重新載入。"; }
     }
     clock.onended=()=>{pause(); draw(total-1,true);};
+    if(b) {
+      clock.onwaiting=()=>a.pause();
+      clock.onplaying=()=>draw(Math.floor(clock.currentTime*fps),true);
+    }
     function loaded() {
       if(!alive||ready||!Number.isFinite(a.duration)||!Number.isFinite(clock.duration)) return;
       ready=true;
@@ -189,6 +194,10 @@ window.conform = function conform(root, item) {
         const selected=file.files[0];
         if(!selected) return;
         file.value="";
+        if(selected.size>200000000) {
+          status.textContent="請選擇不超過 200 MB 的影片。";
+          return;
+        }
         if(item.take&&!confirm("將以新回片作為比對來源，確定繼續？")) return;
         const data=new FormData();
         data.append("file",selected);
@@ -196,14 +205,14 @@ window.conform = function conform(root, item) {
       };
     }
   }
-  if(item.take) {
+  if(item.take && item.kind!=="video") {
     const editor=new URL(item.editor,location.href);
     editor.searchParams.set("repair","1");
     link(transfer,"修補原片 ↗",editor.href);
   }
   if(item.post) link(transfer,"下載後製影片 ↓",item.post).download="post.mp4";
   if(item.kind==="video") return;
-  node(panel,"small","交付使用已儲存的分鏡。模型回片請選擇相同片長與切點的整支影片（"+item.duration+" 秒）。檔案僅傳到本機工作室。",{className:"cf-note"});
+  node(panel,"small","交付使用已儲存的分鏡。模型回片請選擇相同片長、比例與切點的整支影片（上限 200 MB，"+item.duration+" 秒）。檔案僅傳到本機工作室。",{className:"cf-note"});
   const details=node(panel,"details");
   node(details,"summary","模型費用試算　／　本機製作 $0");
   const calc=div(details,"cf-line cf-price");
