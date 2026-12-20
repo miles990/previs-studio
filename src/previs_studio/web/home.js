@@ -62,7 +62,38 @@ examples.forEach(([file,title],i)=>{
 });
 showExample(0);
 let kind="story", files={}, options={}, caps={}, busy=false;
-const key="previs-story-draft";
+const film=new URLSearchParams(location.search).get("film");
+const key="previs-story-draft"+(film?"-"+film:"");
+const draftURL="/api/draft"+(film?"?film="+encodeURIComponent(film):"");
+let timer, touched=false, leaving=false, pending=Promise.resolve();
+function store(data,label) {
+  touched=true;
+  clearTimeout(timer);
+  data.savedAt=Date.now();
+  try { localStorage.setItem(key,JSON.stringify(data)); } catch {}
+  label.textContent="暫存中…";
+  timer=setTimeout(()=>{
+    pending=pending.then(async()=>{
+      try {
+        await persist(data);
+        label.textContent="已暫存於本機 · $0";
+      } catch { label.textContent="本機暫存失敗，請儲存草稿"; }
+    });
+  },350);
+}
+async function persist(data) {
+  const response=await fetch(draftURL,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({data}),keepalive:true});
+  if(!response.ok) throw Error("無法暫存");
+}
+async function recover() {
+  let disk={};
+  try { disk=(await (await fetch(draftURL)).json()).data||{}; }catch{}
+  const browser=draft();
+  return (disk.savedAt||0)>(browser.savedAt||0)?disk:browser;
+}
+window.addEventListener("beforeunload", e=>{
+  if(busy&&!leaving){e.preventDefault();e.returnValue=true;}
+});
 function draft() {
   try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; }
 }
@@ -72,10 +103,7 @@ function autosave() {
   if (busy) return;
   const data={kind,prompt:$("idea").value};
   for(const [k,e] of Object.entries(options)) data[k]=e.type==="checkbox"?e.checked:e.value;
-  try {
-    localStorage.setItem(key,JSON.stringify(data));
-    $("saveState").textContent="文字已存於瀏覽器 · 本機 $0";
-  } catch { $("saveState").textContent="無法暫存 · 本機 $0"; }
+  store(data,$("saveState"));
 }
 function attachments() {
   $("attachments").replaceChildren();
@@ -125,7 +153,8 @@ function choose(mode, saved={}) {
   options.voice=check(p,"旁白",saved.voice??false);
   const help=el(p,"small");
   help.style.width="100%";
-  options.mode.onchange=()=>help.textContent=options.mode.value==="direct"?"先看分鏡，逐鏡修改後再輸出。":"自動分鏡、配樂並輸出影片。可在完成後調整。";
+  options.mode.onchange=()=>help.textContent=(image?"以鏡頭遠近讓靜態圖片產生動感。":"")+
+    (options.mode.value==="direct"?"先看分鏡，逐鏡修改後再輸出。":"自動分鏡、配樂並輸出影片。可在完成後調整。");
   options.mode.onchange();
 }
 choose(["image","video"].includes(initial.kind)?initial.kind:"story",initial);
@@ -155,7 +184,6 @@ async function library() {
   if(!data.projects.length) el(list,"small","第一部作品會自動出現在這裡。");
 }
 $("refresh").onclick=()=>library().catch(e=>notice(e.message));
-const film=new URLSearchParams(location.search).get("film");
 async function run(path,body) {
   if (busy) return;
   busy=true;
@@ -173,7 +201,11 @@ async function run(path,body) {
       const info=await api("jobs/"+encodeURIComponent(job));
       if(info.state==="error") throw Error(info.message||"製作失敗，請重試。");
       if(info.state==="done"){
-        if(!film) try{localStorage.removeItem(key);}catch{}
+        clearTimeout(timer);
+        await pending;
+        try{localStorage.removeItem(key);}catch{}
+        await persist({}).catch(()=>{});
+        leaving=true;
         location.assign("/?film="+encodeURIComponent(info.id||film));
         return;
       }
@@ -217,9 +249,35 @@ async function review() {
     link(actions,"下載影片 ↓",item.movie,"btn primary").download="film.mp4";
     el(root,"video",null,{controls:true,playsInline:true,src:item.movie,poster:item.cover||""});
   } else if(item.cover) el(root,"img",null,{src:item.cover,alt:"作品封面",className:"poster"});
-  link(actions,item.kind==="video"?"進入專業工作室修補 ↗":"專業工作室 ↗",item.editor);
+  if(item.kind==="video") {
+    const editor=new URL(item.editor,location.href);
+    editor.searchParams.set("repair","1");
+    link(actions,"進入專業工作室修補 ↗",editor.href,"btn primary");
+  } else link(actions,"專業工作室 ↗",item.editor);
   link(actions,"＋ 新作品","/");
   if(item.kind==="video") return;
+  if(item.prompt) {
+    const details=el(root,"details");
+    el(details,"summary","原始故事");
+    el(details,"p",item.prompt).style.overflowWrap="anywhere";
+  }
+  const restored=await recover();
+  if(restored.savedAt && restored.shots?.length===item.shots.length &&
+     item.shots.every((s,i)=>s.id===restored.shots[i].id)) {
+    const bar=el(root,"div",null,{className:"row"});
+    el(bar,"small","已還原暫存修改。影片與縮圖仍為先前版本。");
+    btn(bar,"捨棄暫存",async()=>{
+      if(!confirm("捨棄暫存修改，回到上次儲存的版本？")) return;
+      clearTimeout(timer);
+      await pending;
+      await persist({}).catch(()=>{});
+      try{localStorage.removeItem(key);}catch{}
+      location.reload();
+    });
+    item.shots=item.shots.map((s,i)=>({...s,...restored.shots[i],cover:s.cover}));
+    item.voice=restored.voice;
+    item.subtitles=restored.subtitles;
+  }
   el(root,"h2","分鏡手稿");
   el(root,"small","可直接修改下方文字與鏡頭。儲存後再輸出，才能看到最新影片。");
   const grid=el(root,"div",null,{className:"grid"});
@@ -241,9 +299,16 @@ async function review() {
   const send=render=>run(path,{shots:shots.map(f=>f()),render,voice:voice.checked,subtitles:subtitles.checked});
   btn(controls,"儲存草稿",()=>send(false));
   btn(controls,item.ready?"重新輸出影片":"輸出影片",()=>send(true)).className="primary";
-  let changed=false;
-  root.addEventListener("input",()=>changed=true);
-  window.addEventListener("beforeunload",e=>{if(changed&&!busy){e.preventDefault();e.returnValue=true;}});
+  const saved=el(controls,"small","本機 $0");
+  root.addEventListener("input",()=>store({shots:shots.map(f=>f()),voice:voice.checked,subtitles:subtitles.checked},saved));
 }
 library().catch(e=>notice(e.message));
 if(film) review().catch(e=>notice(e.message));
+
+else recover().then(data=>{
+  if(!touched&&!busy&&data.savedAt&&!Object.keys(files).length) {
+    $("idea").value=data.prompt||"";
+    choose(["video","image"].includes(data.kind)?data.kind:"story",data);
+    $("saveState").textContent="已還原上次文字 · 本機 $0";
+  }
+});
