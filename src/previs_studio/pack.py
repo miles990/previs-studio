@@ -90,6 +90,10 @@ def shot_prompt(project: dict[str, Any], shot: dict[str, Any]) -> dict[str, Any]
         f"Actors: {', '.join(a.get('label') or a.get('id') for a in shot.get('actors') or []) or 'none'}. "
         f"Props: {', '.join(p.get('label') or p.get('id') for p in shot.get('props') or []) or 'none'}."
     )
+    if "story" in shot:
+        st=shot["story"]
+        structured = (f"{authored}. {st['hero_name']} ({st['hero']}) in {st['place']}. "
+                      f"{st['action']} · {st['subject']} · {st['mood']}. {st['caption']}")
     if "stage" in shot:
         structured = f"{authored} Robot and relay. Stage: {json.dumps(shot['stage'])}. Duration: {shot['duration']}s."
     return {

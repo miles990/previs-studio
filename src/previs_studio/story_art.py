@@ -194,6 +194,10 @@ def render(project, shot, t):
         else (0 if action in ("enter", "search") else 1)
     )
     x, y = 695, 152 + 7 * sin(t * 1.4) + 145 * (1 - reveal)
+    if action == "search":
+        hint = ease(u*2) * (.86+.14*sin(4*t))
+        glow(x, y, 62*hint, (18,42,89) if goal=="earth" else (63,41,28))
+        oval(x,y,5*hint,5*hint,(118,210,255) if goal=="earth" else gold)
     if reveal:
         glow(x, y, 206 * reveal, (45, 62, 95))
         ox, oy = pt(x, y)

@@ -29,7 +29,11 @@ pursuit, surprising reveal and resolution. Use precise sensory actions and no pr
 Shape: {"title":"短片名","hero_name":"暱稱","hero":"fox","color":"#FA7733",
 "place":"moon","subject":"earth","shots":[{"title":"鏡名","caption":"一句旁白",
 "action":"enter","mood":"lonely","zoom":0.9}]}.
-Use exactly count shots. Follow the brief. Use a different concrete narration per shot
+Use exactly count shots. The action order must match the provided actions array.
+Match narration to visible animation: enter walks into frame, search looks around at
+a distant glimmer but cannot see the subject yet, discover sees the rising subject
+and reaches, celebrate jumps, rest smiles under the subject. No extra props, no
+physical contact or unsupported poses. Keep character and place constant. Follow the brief. Use a different concrete narration per shot
 no longer than max_chars Chinese characters. Hero enum fox cat dog rabbit bird robot
 person whale custom. Use custom if none fits. Place moon forest sea city desert snow.
 Subject earth star sun flower lantern heart. Per-shot action enter search discover
@@ -65,11 +69,12 @@ def plan(prompt, duration=0, engine="auto"):
     total = seconds(prompt,duration)
     count = min(5,max(2,total//4))
     max_chars = max(5,min(21,int(3.5*total/count)))
+    indices = {2:[0,2],3:[0,2,4],4:[0,1,2,4],5:list(range(5))}[count]
     model = {}
     warning = ""
     if engine != "rules":
         try:
-            result = local_json(SYSTEM, dict(brief=prompt,count=count,max_chars=max_chars), 1650)
+            result = local_json(SYSTEM, dict(brief=prompt,count=count,max_chars=max_chars,actions=[ACTIONS[j] for j in indices]), 1650)
             if (not isinstance(result,dict) or not isinstance(result.get("shots"),list)
                 or len(result["shots"])!=count or not all(isinstance(s,dict) and
                     isinstance(s.get("caption"),str) and s["caption"].strip() for s in result["shots"])):
@@ -113,12 +118,11 @@ Use only oval, triangle or box. x and y are top-left. No prose.""",
     title = str(model.get("title") or f"{name}與{target}")[:40]
     project = dict(schema_version="1.0",project=dict(id="film",title=title,description=prompt),
                    output=dict(width=960,height=540,fps=24,director_hud=False),shots=[])
-    indices = {2:[0,2],3:[0,2,4],4:[0,1,2,4],5:list(range(5))}[count]
     for i,j in enumerate(indices):
         item = model["shots"][i] if model else {}
         zoom = item.get("zoom")
         story = dict(hero=hero,place=place,subject=goal,hero_name=name,color=color,
-                     action=value(item.get("action"),ACTIONS,ACTIONS[j]),
+                     action=ACTIONS[j],
                      mood=value(item.get("mood"),MOODS,["lonely","tense","warm","warm","warm"][j]),
                      zoom=zoom if type(zoom) in (int,float) and .6<=zoom<=1.6 else [.85,1.1,1,1.15,.86][j],
                      caption=str(item.get("caption") or lines[j]).strip()[:56],subtitles=True)
@@ -136,3 +140,32 @@ Use only oval, triangle or box. x and y are top-left. No prose.""",
         shot["story"]["caption"]=converter.convert(shot["story"]["caption"])
     validate_document(project)
     return project, ("local" if model else "rules"), warning.strip()
+
+
+def adjustments(story,text):
+    """Return only authored visual decisions, never media bytes or executable output."""
+    if text.strip().lower().startswith("ai:"):
+        current={k:story.get(k) for k in ("action","mood","zoom","x","hero","place","subject","caption")}
+        result=local_json("""Suggest minimal visual changes to one illustrated shot.
+Return only changed JSON fields. Allowed: action (enter,search,discover,celebrate,rest),
+mood (warm,lonely,tense), zoom (0.6..1.6), x (-0.3..0.3), color (#RRGGBB).
+No explanation. Do not change action unless explicitly requested.""",
+                          {"current":current,"request":text.split(":",1)[1]})
+        if not isinstance(result,dict) or set(result)-{"action","mood","zoom","x","color"}:
+            raise PrevisError("無法套用", "請描述單一鏡頭的修改。",status=422)
+        return result
+    result={}
+    for name,patterns in {
+        "mood":{"lonely":"孤獨|寂寞|lonely","tense":"緊張|tense","warm":"溫暖|溫馨|warm"},
+        "action":{"enter":"登場|入場|enter","search":"尋找|search","discover":"發現|discover",
+                  "celebrate":"慶祝|歡慶|celebrate","rest":"停留|休息|rest"}
+    }.items():
+        val=choose(text,patterns,None)
+        if val:
+            result[name]=val
+    zoom=story.get("zoom",1)
+    if re.search("拉近|近一點|推近|closer",text,re.I):
+        result["zoom"]=round(min(1.6,zoom+.15),2)
+    if re.search("拉遠|遠一點|遠景|wider",text,re.I):
+        result["zoom"]=round(max(.6,zoom-.15),2)
+    return result

@@ -43,6 +43,12 @@ window.addEventListener("unhandledrejection", (e) => {
   status(e.reason.message, true);
 });
 async function request(path, body, method = "POST") {
+  if (path === "frame") {
+    const project = body.project;
+    const shots = project.shots.map(({audio, ...s}, i) =>
+      i === body.index ? s : {id:s.id,duration:s.duration});
+    body = {...body, project:{...project, shots}};
+  }
   const options =
     body instanceof FormData
       ? { method, body }
@@ -187,11 +193,11 @@ function layout() {
         ),
       );
     });
-  $("compare").disabled = repair || !shot().stage;
+  $("compare").disabled = repair || !(shot().stage || shot().story);
   $("compare").textContent = compare ? "Single view" : "Compare cuts";
   $("screens").replaceChildren();
-  $("screens").className = compare && shot().stage ? "multi" : "";
-  for (const cut of compare && shot().stage ? cuts : [null]) {
+  $("screens").className = compare && (shot().stage || shot().story) ? "multi" : "";
+  for (const cut of compare && (shot().stage || shot().story) ? cuts : [null]) {
     const fig = element($("screens"), "figure", "");
     const canvas = element(fig, "canvas", "");
     if (cut)
@@ -200,9 +206,9 @@ function layout() {
         "Use " + cut,
         () => {
           compare = false;
-          commit(() => (shot().stage.cut = cut));
+          commit(() => shot().story ? shot().story.mood = cut : shot().stage.cut = cut);
         },
-        shot().stage.cut === cut,
+        (shot().story?.mood ?? shot().stage?.cut) === cut,
       );
     else draggable(canvas);
   }
@@ -223,7 +229,11 @@ async function paint() {
   const images = await Promise.all(
     canvases.map(async (_, i) => {
       const draft = structuredClone(project);
-      if (canvases.length === 3) draft.shots[index].stage.cut = cuts[i];
+      if (canvases.length === 3) {
+        const s = draft.shots[index];
+        if (s.story) s.story.mood = cuts[i];
+        else s.stage.cut = cuts[i];
+      }
       return createImageBitmap(
         await request("frame", { project: draft, index, t, repair }),
       );
@@ -354,7 +364,20 @@ function inspector() {
     0.01,
     120,
   );
-  if (s.stage) {
+  if (s.story) {
+    const a = s.story;
+    element(el, "h2", "Story");
+    field("Mood", a.mood, v => a.mood=v, cuts);
+    number("Zoom", a.zoom ?? 1, v => a.zoom=v, .6, 1.6);
+    if (!a.image) {
+      field("Action", a.action, v => a.action=v, ["enter","search","discover","celebrate","rest"]);
+      field("Color", a.color, v => a.color=v, {type:"color"});
+    }
+    number("Position", a.x ?? 0, v => a.x=v, -.3, .3);
+    field("Subtitles", a.subtitles ? "On":"Off", v => a.subtitles=v==="On", ["On","Off"]);
+    element(el,"p",a.caption);
+    $("text").placeholder="試試「拉近一點，溫暖」或 ai: 讓氣氛更安靜";
+  } else if (s.stage) {
     const a = s.stage;
     element(el, "h2", "Camera");
     field("Cut", a.cut || "warm", (v) => (a.cut = v), cuts);
@@ -564,7 +587,8 @@ function draggable(c) {
       }
       const s = shot(),
         obj = objects()[selected];
-      if (s.stage)
+      if (s.story) commit(() => s.story.x = +clamp((s.story.x||0)+(u-x),-.3,.3).toFixed(2));
+      else if (s.stage)
         commit(() => {
           s.stage.x = +clamp(
             (s.stage.x || 0) + (u - x) * 0.5,
@@ -740,7 +764,8 @@ $("command").onsubmit = async (e) => {
       if (key === "duration") {
         for (const prop of ["duration","beats","actors","props"])
           if (prop in source) target[prop] = structuredClone(source[prop]);
-      } else target.stage[key] = source.stage[key];
+      } else if (target.story) target.story[key] = source.story[key];
+      else target.stage[key] = source.stage[key];
     });
     syncContact(target);
     return updated;
@@ -912,6 +937,12 @@ async function init() {
   const parsed = await request("parse", { yaml });
   project = parsed.project;
   saved = JSON.stringify(project);
+  if (location.pathname.startsWith("/studio/")) {
+    const id = location.pathname.split("/")[2];
+    $("demo").textContent = "返回作品";
+    $("demo").onclick = () => location.assign("/?film=" + id);
+    if (new URLSearchParams(location.search).has("repair")) repair=true;
+  }
   refresh();
   status(
     parsed.continuity?.join(" · ") ||

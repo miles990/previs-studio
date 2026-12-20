@@ -40,3 +40,11 @@ def test_story_movie_and_subtitles(tmp_path):
     path=tmp_path/"project.yaml"
     path.write_text(yaml.safe_dump(project))
     assert render_previs(path)["frame_count"]==20
+
+
+def test_direct_story_changes_only_one_shot():
+    from previs_studio.direct import direct
+    project=plan("海上鯨魚",10,"rules")[0]
+    result=direct(project,0,"拉近一點，溫暖")
+    assert result["project"]["shots"][0]["story"]["zoom"]>project["shots"][0]["story"]["zoom"]
+    assert result["project"]["shots"][1]==project["shots"][1]

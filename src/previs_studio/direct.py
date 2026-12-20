@@ -10,7 +10,7 @@ def direct(project, index, text):
     proposed = deepcopy(project)
     shot = proposed["shots"][index]
     stage = shot.get("stage")
-    if text.strip().lower().startswith("ai:"):
+    if "story" not in shot and text.strip().lower().startswith("ai:"):
         from .local_direction import interpret
         text = interpret(stage, text.split(":", 1)[1].strip())
     text = text.lower()
@@ -22,6 +22,11 @@ def direct(project, index, text):
             fields.append(key)
             changes.append(f"{shot['id']} · {key} {obj.get(key, '—')} → {value}")
             obj[key] = value
+
+    if "story" in shot:
+        from .story import adjustments
+        for key,value in adjustments(shot["story"],text).items():
+            set_value(shot["story"],key,value)
 
     if stage is not None:
         for word, cut in (("孤獨|孤独|lonely", "lonely"), ("緊張|紧张|tense", "tense"),
