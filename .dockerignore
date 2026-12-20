@@ -6,3 +6,5 @@ output
 **/output
 *.mp4
 .mypy_cache
+**/.previs-studio
+**/imports

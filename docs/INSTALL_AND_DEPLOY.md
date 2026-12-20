@@ -138,7 +138,7 @@ Defaults bind to localhost only.
 previs-studio serve --host 0.0.0.0 --port 8765 --project ./project.yaml
 ```
 
-Open `http://<lan-ip>:8765` from another device. There is **no authentication** in v0.1. Use LAN bind only on trusted networks.
+Open `http://<lan-ip>:8765` from another device. There is **no authentication** in v0.2. Use LAN bind only on trusted networks.
 
 ## Private Tailscale HTTPS
 
@@ -163,7 +163,7 @@ If you put nginx or Caddy in front:
 - Proxy `/` and `/api/` and `/media/` and `/static/` to `127.0.0.1:8765`
 - Disable response buffering for video if playback stutters
 - Add your own auth (basic auth, SSO, Tailscale) — the app does not ship login
-- Set `client_max_body_size` high enough for YAML saves (YAML is small; media is served, not uploaded)
+- Set `client_max_body_size` high enough for YAML saves (allow for local video imports and embedded PCM/GLB data)
 
 Example Caddy:
 
@@ -203,3 +203,16 @@ pip uninstall previs-studio
 # or
 pipx uninstall previs-studio
 ```
+
+## Verify a wheel from outside the checkout
+
+```sh
+python -m pip wheel --no-deps . -w dist
+python -m venv /tmp/previs-check
+/tmp/previs-check/bin/python -m pip install dist/previs_studio-0.2.0-py3-none-any.whl
+cd /tmp
+/tmp/previs-check/bin/previs-studio init my-relay --relay
+/tmp/previs-check/bin/previs-studio serve --project my-relay/project.yaml
+```
+
+Use a fresh directory. FFmpeg must provide libx264 and AAC. Optional Tesseract with English data enables first-frame text checks. The loopback server writes to imports, output and .previs-studio beside the project. Back up the project and imports together. Exclude these private directories from container build contexts and public repositories.

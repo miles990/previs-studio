@@ -8,7 +8,7 @@ All commands accept `--json`. Success looks like `{"ok": true, "command": "...",
 
 ```bash
 previs-studio init ./my-film
-previs-studio init ./my-film --force --json
+previs-studio init ./last-light --relay --json
 ```
 
 Writes a starter `project.yaml` and `output/`.
@@ -59,14 +59,17 @@ previs-studio serve --project project.yaml --host 127.0.0.1 --port 8765
 
 ## Web UI
 
-1. Start `serve`.
-2. Dismiss the 30-second onboarding card.
-3. Edit YAML. Validation runs as you type; errors list JSON paths.
-4. **Save YAML** writes only if the document validates.
-5. **Render Previs**, **Build Pack**, **Run Post**.
-6. Compare previs vs post videos and keyframes. Recolor ops show spill pass/warn badges. The cost table is the YAML rate card.
+Follow [Director](DIRECTOR.md) for shot editing, proposals, import, review and restoration. The full film has audio if stage actions or sound cues are present. Isolated shot references are silent. Export saves first. Build a pack to obtain `output/production.zip`. See [Architecture](ARCHITECTURE.md) for its portable manifest.
 
-The layout stacks on mobile: editor first, then stage.
+### Render three treatments
+
+From the checkout, use a fresh destination. The command writes three MP4s and a hidden working directory with per-cut project copies. Existing treatment files at that destination are replaced.
+
+```sh
+python tools/render_cuts.py examples/relay/project.yaml ./takes
+```
+
+Only shots with a [stage](STAGE.md) change appearance. All treatments share the same edit points. Use the timeline to choose individual treatments, change lengths and add cues. Read [POST](POST.md) before accepting automated repairs.
 
 ## Authoring `project.yaml`
 

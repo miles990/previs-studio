@@ -1,12 +1,31 @@
 # previs-studio
 
-Local-first, AI-assisted video creation around **one diffable `project.yaml`**.
+Direct a scene locally, compare takes and repair footage from **one diffable `project.yaml`**.
+
+![Last Light in the Director workspace](examples/relay/preview/hero.png)
+
+Watch the 20-second film with sound in [warm](examples/relay/preview/last-light.mp4), [lonely](examples/relay/preview/lonely.mp4) or [tense](examples/relay/preview/tense.mp4). All three use the [same four shots](examples/relay/project.yaml). At 12.2 seconds the probe closes the circuit.
+
+With Python 3.11+, FFmpeg and ffprobe installed, run from this checkout inside a virtual environment.
+
+```sh
+pip install -e .
+previs-studio init ./first-cut --relay
+previs-studio serve --project ./first-cut/project.yaml
+```
+
+Open [Director](http://127.0.0.1:8765), choose **S03 → Contact → Compare cuts**. Adopt a cut, enter `pause 1s, 45mm` and preview. Uncheck the lens change to keep your framing. **Export** saves the project and renders the full movie with sound. Use **History** to revisit a saved version.
+
+![Three synchronized frames](examples/relay/preview/three.png)
+
+[Director guide](docs/DIRECTOR.md) · [Stage and rig](docs/STAGE.md) · [Repair](docs/POST.md) · [Acceptance record](docs/ACCEPTANCE.md)
+
 
 Block the film for free, hand a vendor-neutral pack to whichever model you choose, then surgically fix small defects without re-rolling the whole clip.
 
 ```mermaid
 flowchart LR
-  YAML["project.yaml<br/>schema 1.0"] --> PREVIS["1. Free programmatic previs<br/>local 2.5D MP4 + keyframes"]
+  YAML["project.yaml<br/>schema 1.0"] --> PREVIS["1. Free programmatic previs<br/>perspective stage or 2.5D storyboard"]
   PREVIS --> PACK["2. Production pack<br/>prompts, stills, cost table"]
   PACK --> GEN["Optional paid generation<br/>any vendor, your keys"]
   GEN --> POST["3. Local frame-level post<br/>recolor, text, track, extend"]
@@ -40,7 +59,7 @@ previs-studio pack
 previs-studio serve
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Edit YAML, click **Render Previs**, **Build Pack**, **Run Post**.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Use Direction to change the shot. Open Export to render, package or run post. YAML remains available for advanced edits.
 
 ### Humans (example)
 
@@ -61,7 +80,7 @@ pip install -e .
 
 Copy [`SKILL.md`](SKILL.md) into the agent's skill directory. Full client configs: [`docs/AGENT_MCP.md`](docs/AGENT_MCP.md).
 
-## Example output
+## Legacy storyboard example
 
 The satellite-robot example is a four-shot dusk storyboard: ridge approach, service sign, feed reseat, hold on dish.
 
@@ -73,7 +92,7 @@ After `previs` + `post`, inspect:
 - `examples/satellite-robot/output/post.mp4`
 - `examples/satellite-robot/output/post_report.json` (`spill_warning`, ratios, track confidence)
 
-Preview stills and MP4s from the example live in [`examples/satellite-robot/preview/`](examples/satellite-robot/preview/).
+Historical 0.1 stills and MP4s from the example live in [`examples/satellite-robot/preview/`](examples/satellite-robot/preview/).
 
 | Previs S01 | Post S01 (visor recolor) |
 | --- | --- |
@@ -89,7 +108,7 @@ Preview stills and MP4s from the example live in [`examples/satellite-robot/prev
 | --- | --- | --- |
 | CLI | `previs-studio` | `init` `validate` `previs` `pack` `post` `serve` `manifest` · `--json` · RFC 9457 errors |
 | MCP | `previs-studio-mcp` | stdio tools for agents |
-| Web UI | `previs-studio serve` | YAML editor, live validation, side-by-side previs/post, cost table |
+| Web UI | `previs-studio serve` | Director monitor, shot timeline, comparisons, repair regions, estimates, YAML |
 | Library | `import previs_studio` | Same engines the CLI calls |
 
 ## Documentation

@@ -67,3 +67,10 @@ Tool errors set `isError: true` and return an RFC 9457 object in `structuredCont
 ## Composition
 
 Keep `project.yaml` as previs truth. Pass `output/previs.mp4` or `output/post.mp4` to `video-gif-studio` (or any ffmpeg pipeline) for GIF/APNG/sprite export. Do not rewrite vendor-specific prompt dialects into `project.yaml`; put vendor notes in the production pack consumer, not the schema.
+
+## Director 0.2
+
+- Start an isolated example with `previs-studio init ./film --relay`. Keep existing projects intact.
+- Use `validate_project` with optional shot and direction for a read-only proposal. Inspect every changed field before editing. On a repair shot align Contact with 0.45 × duration plus min(pause, 0.25 × duration).
+- Check motion on both sides of contact, listen to the exported film, compare unchanged shots, and examine repair comparison PNGs. Report content warnings and uncertainty even if self_check passes.
+- Deliver the portable production.zip only after checking for private embedded models and recordings. Keep imported takes and history local.

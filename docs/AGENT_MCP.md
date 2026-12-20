@@ -148,3 +148,15 @@ The manifest is versioned with the package (`version`) and the project schema (`
 - Do not invent schema fields
 - Do not disable spill checks to force a pass
 - `serve --host 0.0.0.0` has no auth; keep it on trusted networks
+
+## Director workflow in 0.2
+
+The six existing tool names remain stable. Pass `{"directory":"./film","relay":true}` to init_project for the packaged set. For a read-only decision call validate_project with these arguments.
+
+```json
+{"path":"film/project.yaml","shot":"S03","direction":"tense, pause 1s"}
+```
+
+Compare proposal.shot with the original. Apply accepted changes with the host file editor and validate again. Keep contact beats aligned with the [stage event](STAGE.md). Existing browser drafts need a reload after file edits. The grammar is deterministic. A host agent can reason about broader requests, generate YAML and inspect emitted frames. MCP provides no paid model or unrestricted project writer.
+
+Inspect render_previs.reused and the actual MP4. Share the archive returned by build_production_pack after reviewing embedded assets and audio. Check apply_post_ops.visual_review, content_warnings, per-operation review_reasons and shot comparison images. A mechanical pass alone cannot establish visual success. See [repair semantics](POST.md).
