@@ -37,3 +37,22 @@ def test_incremental_previs(mini_project):
     assert render_previs(mini_project)["reused"] == ["S02"]
     Path(first["shots"][1]["mp4"]).write_bytes(b"incomplete")
     assert render_previs(mini_project)["reused"] == ["S01"]
+
+
+def test_direct_post_refresh_and_still_recovery(mini_project):
+    import json
+    from tests.conftest import write_project
+    from previs_studio.project import load_project
+    from previs_studio.post import apply_post_ops
+    from previs_studio.pack import build_production_pack
+    first = render_previs(mini_project)
+    project = load_project(mini_project)
+    project["output"]["director_hud"] = not project["output"].get("director_hud", True)
+    write_project(mini_project.parent, project)
+    apply_post_ops(mini_project)
+    latest = json.loads((mini_project.parent/"output/previs_report.json").read_text())
+    assert first["digest"] != latest["digest"]
+    still = Path(latest["keyframes"][0]["path"])
+    still.write_bytes(b"broken")
+    build_production_pack(mini_project)
+    assert still.read_bytes().startswith(b"\x89PNG")

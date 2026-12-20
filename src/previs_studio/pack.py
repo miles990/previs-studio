@@ -112,7 +112,7 @@ def _previs_cache_valid(project: dict[str, Any], output: Path, report: dict[str,
     mp4_path = contained_path(output, "previs.mp4")
     if not mp4_path.is_file() or digest(mp4_path) != report.get("digest"):
         return False
-    if not report.get("keyframes"):
+    if Path(report.get("mp4", "")).resolve() != mp4_path or not report.get("keyframes"):
         return False
     for item in report.get("keyframes") or []:
         key_path = Path(item.get("path", ""))
@@ -121,6 +121,8 @@ def _previs_cache_valid(project: dict[str, Any], output: Path, report: dict[str,
         except OSError:
             return False
         if not resolved.is_file() or not resolved.is_relative_to(output.resolve()):
+            return False
+        if item.get("digest") != digest(resolved):
             return False
     hashes = {item["id"]: item.get("digest") for item in report.get("shots", [])}
     for shot in project["shots"]:
@@ -139,8 +141,11 @@ def _ensure_previs(project_path: Path, project: dict[str, Any], output: Path) ->
             report = json.loads(report_path.read_text(encoding="utf-8"))
         except ValueError:
             report = {}
-        if _previs_cache_valid(project, output, report):
-            return report
+        try:
+            if _previs_cache_valid(project, output, report):
+                return report
+        except (ValueError, KeyError, TypeError, AttributeError):
+            pass
     return render_previs(project_path, output)
 
 

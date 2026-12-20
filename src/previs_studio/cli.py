@@ -69,7 +69,8 @@ def _human(command: str, result: dict[str, Any]) -> str:
         return f"Wrote {result['pack_dir']}  default estimate ${estimate}"
     if command == "post":
         warn = "  SPILL WARNING" if result.get("spill_warnings") else ""
-        return f"Wrote {result['mp4']}  self-check {result['self_check']}{warn}"
+        return (f"Wrote {result['mp4']}  mechanical self-check {result['self_check']}{warn}"
+                f"  visual review required  content warnings {result['content_warnings']}")
     if command == "manifest":
         return json.dumps(result, indent=2)
     if command == "serve":

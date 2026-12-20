@@ -25,7 +25,7 @@ def digest(path: Path) -> str:
 
 def project_render_fingerprint(project: dict[str, Any]) -> str:
     payload = {
-        "engine": 2,
+        "engine": 3,
         "assets": project.get("assets"),
         "output": {"director_hud": True, **project["output"]},
         "scene": project.get("scene"),
@@ -523,13 +523,16 @@ def render_previs(
     use_hud = project["output"].get("director_hud", True) if hud is None else hud
     for shot in project["shots"]:
         shot_id = require_safe_shot_id(shot["id"])
-        for t in _keyframe_times(shot):
+        last = shot_counts[shot_id] - 1
+        frames = {min(last, max(0, math.ceil(t*fps-1e-8))) for t in _keyframe_times(shot)}
+        for frame in sorted(frames):
+            t = frame / fps
             image = render_frame(project, shot, t, global_time=global_offset + t, hud=use_hud)
             name = f"{shot_id}_t{t:.2f}.png"
             path = contained_path(output, "keyframes", name)
             image.save(path)
-            keyframes.append({"shot": shot_id, "t": t, "path": str(path)})
-        global_offset += float(shot["duration"])
+            keyframes.append({"shot": shot_id, "t": t, "path": str(path), "digest": digest(path)})
+        global_offset += shot_counts[shot_id] / fps
 
     probe = probe_video(mp4_path)
     report = {
