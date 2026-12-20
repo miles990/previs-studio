@@ -58,6 +58,7 @@ def op_recolor_mask(
     target = op["target_hsv"]
     preserve_value = bool(op.get("preserve_value", True))
     max_area = float(op.get("max_area_ratio", 0.25))
+    protected = 0
     changed_total = 0
     pixel_total = 0
     out: list[np.ndarray] = []
@@ -72,6 +73,10 @@ def op_recolor_mask(
             mask = cv2.bitwise_and(mask, roi_mask)
         kernel = np.ones((3, 3), np.uint8)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        for region in op.get("exclude", []):
+            selection = mask[_roi_slice(frame.shape, region)]
+            protected += int(np.count_nonzero(selection))
+            selection[:] = 0
         sel = mask > 0
         hsv_out = hsv.copy()
         hsv_out[..., 0][sel] = int(target[0])
@@ -92,6 +97,7 @@ def op_recolor_mask(
     report = {
         "id": op["id"],
         "type": "recolor_mask",
+        "protected_pixels": protected,
         "changed_pixel_ratio": round(ratio, 6),
         "max_area_ratio": max_area,
         "spill_warning": spill,
@@ -215,6 +221,86 @@ def _match(frame, template):
     return peak, (x, y)
 
 
+def _portal(frame, cx, cy, radius, t, color, roi=None):
+    """A rotating logarithmic tunnel, clipped to an optional moving aperture."""
+    h, w = frame.shape[:2]
+    growth = min(1.0, t / 0.86)
+    r = radius * (0.08 + 0.92 * growth**2 * (3 - 2 * growth))
+    if roi:
+        r = min(r, min(w * roi[2], h * roi[3]) * 0.385)
+    r = max(1.0, r)
+    half = int(np.ceil(1.29 * r))
+    x0, x1 = max(0, round(cx)-half), min(w, round(cx)+half)
+    y0, y1 = max(0, round(cy)-half), min(h, round(cy)+half)
+    if roi:
+        rw, rh = roi[2]*w, roi[3]*h
+        x0, x1 = max(x0, round(cx-rw/2)), min(x1, round(cx+rw/2))
+        y0, y1 = max(y0, round(cy-rh/2)), min(y1, round(cy+rh/2))
+        if x0 >= x1 or y0 >= y1:
+            return frame
+    # Evaluate the radiance map at a bounded resolution even on 4K plates.
+    nx, ny = min(768, x1-x0), min(768, y1-y0)
+    x = ((np.linspace(x0, x1-1, nx, dtype=np.float32) - cx) / r)[None, :]
+    y = ((np.linspace(y0, y1-1, ny, dtype=np.float32) - cy) / r)[:, None]
+    d = np.hypot(x, y)
+    a = np.arctan2(y, x)
+    phase = a + 1.25 * np.log(d + 0.045) - t*1.7
+    swirl = np.cos(phase*5 + 0.7*np.sin(3*a - t*4 + 10*d))
+    veins = (0.5 + 0.5*np.cos(phase*39 + 3*swirl + 5*np.sin(phase*7 + t)))**5
+    waves = np.cos(5*a - 4*t) + 0.48*np.sin(13*a + 3*t)
+    rim = d - 0.96 - 0.014*waves
+    sparks = (0.5 + 0.5*np.cos(79*a + t*6 + d*7))**20
+    arcs = (0.5 + 0.5*np.cos(6*a - 3*t + d*12))**4
+    light = (
+        1.7*np.exp(-np.square(rim / 0.017))
+        + 0.75*np.exp(-np.square(rim / 0.094))
+        + 0.55*np.exp(-np.square((d-0.87) / 0.008))
+        + (1.2*sparks + arcs)*np.exp(-np.square(rim / 0.155))
+        + 0.95*arcs*np.exp(-np.square((d-1.08) / 0.012))
+    )
+    tunnel = np.clip((1-d)*18, 0, 1)
+    radiance = (0.16 + (swirl+1)*0.15 + veins*0.4)*tunnel*d + light
+    tint = np.array(color, np.float32)
+    rgb = (radiance[...,None]*tint + tunnel[...,None]*np.float32([3,5,31])
+           + np.maximum(light[...,None]-0.95, 0)*175)
+    layer = np.dstack((rgb, tunnel))
+    if layer.shape[:2] != (y1-y0, x1-x0):
+        layer = cv2.resize(layer, (x1-x0, y1-y0))
+    result = frame.copy()
+    pixels = result[y0:y1,x0:x1]
+    pixels[:] = np.clip(pixels*(1-layer[:,:,3:]) + layer[:,:,:3], 0, 255).round()
+    return result
+
+
+def _beams(frame, origins, color, u):
+    """Staggered upward signals with travelling heads and persistent cores."""
+    h, w = frame.shape[:2]
+    result = frame.copy()
+    reach = max(12, round(h*0.17))
+    tint = np.array(color, np.float32)
+    for index, (fx, fy) in enumerate(origins):
+        phase = u - index*0.66/max(1, len(origins)-1)
+        if phase <= 0:
+            continue
+        cx, cy = fx*w, fy*h
+        x0, x1 = max(0, round(cx)-reach), min(w, round(cx)+reach+1)
+        y1 = min(h, round(cy)+reach)
+        x = (np.arange(x0, x1, dtype=np.float32)[None,:]-cx)/h
+        y = (cy-np.arange(y1, dtype=np.float32)[:,None])/h
+        head = min(1.2, phase*5)
+        shaft = np.clip(y*h+1, 0, 1)*np.clip((head-y)*h, 0, 1)
+        dist = np.abs(x)
+        core = shaft*np.exp(-np.square(dist/0.0035))
+        fog = shaft*np.exp(-dist/(0.012+0.024*np.maximum(y, 0)))
+        flare = np.exp(-np.hypot(x, y)*52) + np.exp(-np.hypot(x, y-head)*54)
+        streak = np.exp(-dist*22 - np.abs(y)*310)
+        bright = core + 0.7*fog + 1.6*flare + 0.68*streak
+        pixels = result[:y1,x0:x1]
+        pixels[:] = np.clip(pixels + bright[..., None]*tint
+                            + np.maximum(bright[..., None]-0.85, 0)*210, 0, 255).round()
+    return result
+
+
 def op_tracked_overlay(
     frames: list[np.ndarray],
     op: dict[str, Any],
@@ -227,7 +313,7 @@ def op_tracked_overlay(
         "template" if op.get("roi") and not op.get("keyframes") else "keyframed"
     )
     overlay = op.get("overlay") or "glow"
-    color = hex_to_rgb(op.get("color") or "#7CFFB2")
+    color = hex_to_rgb(op.get("color") or ("#138AFF" if overlay == "portal" else "#7CFFB2"))
     radius = float(op.get("radius") or 18)
     confidences: list[float] = []
     centers: list[tuple[float, float]] = []
@@ -269,6 +355,14 @@ def op_tracked_overlay(
             out.append(frame)
             continue
         centers.append((cx, cy))
+        if overlay == "portal":
+            span = op.get("roi")
+            if span and mode == "keyframed" and not op.get("keyframes"):
+                cx, cy = w*(span[0]+span[2]/2), h*(span[1]+span[3]/2)
+                centers[-1] = (cx, cy)
+            size = op.get("radius", min(w*span[2], h*span[3])*0.385 if span else h*0.18)
+            out.append(_portal(frame, cx, cy, size, t, color, span))
+            continue
         image = Image.fromarray(frame).convert("RGBA")
         glow = Image.new("RGBA", image.size, (0, 0, 0, 0))
         draw = ImageDraw.Draw(glow)
@@ -361,10 +455,14 @@ def _extend(frames, op, fps, report, passthrough=True):
 
     for i in range(extra):
         u = (i + 1) / extra
+        base = last
+        if overlay == "beams":
+            origins = op.get("origins") or [(0.26,0.78), (0.5,0.68), (0.74,0.78)]
+            base = _beams(last, origins, hex_to_rgb(op.get("color") or "#30DFFF"), u)
         if mode == "hold":
-            frame = last.copy()
+            frame = base.copy()
         else:
-            frame = _ken_burns(last, u, zoom_to)
+            frame = _ken_burns(base, u, zoom_to)
         if overlay == "particles":
             frame = _particles(frame, i / fps, (255, 214, 140))
         elif overlay == "glow":
@@ -695,6 +793,7 @@ def _transform(frames, op, fps, report, duration=None):
                 if not detail["patched_pixel_ratio"]:
                     reasons.add("unchanged_patch")
             else:
+                detail["protected_pixels"] += report.get("protected_pixels", 0)
                 reasons.add("inspect_mask_edges")
                 if not detail["changed_pixel_ratio"]:
                     misses += 1
