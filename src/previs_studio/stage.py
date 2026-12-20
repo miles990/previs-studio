@@ -90,6 +90,29 @@ def render(project, shot, t):
     for x, y, l in rng.random((260, 3)):
         yy = horizon + int(y * y * (h - horizon))
         line((int(x * w), yy), (int((x + 0.04 * l) * w), yy), sand, 1)
+    model = project.get("assets", {}).get("model")
+    if model:
+        from .errors import PrevisError
+
+        try:
+            draw_mesh(im, proj, model)
+        except (
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+            OverflowError,
+            RecursionError,
+            AttributeError,
+        ) as exc:
+            raise PrevisError(
+                "Invalid stage prop",
+                "Use an embedded static GLB within the limits in docs/STAGE.md.",
+                status=422,
+            ) from exc
+    focus = s.get("focus", 0)
+    if focus:
+        im = cv2.GaussianBlur(im, (0, 0), max(0.1, min(12, focus * h / 85)))
     dark = (20, 26, 42)
     steel = (57, 69, 88)
     pale = (233, 216, 189)
@@ -253,3 +276,108 @@ def render(project, shot, t):
                 region = im[y1:y2, x1:x2]
                 region[:] = np.minimum(255, region + glow[:, :, None] * lamp)
     return Image.fromarray(im)
+
+
+def mesh(model):
+    """Decode a bounded subset of GLB with no network or filesystem resolution."""
+    import base64
+    import struct
+    import json
+
+    def require(ok):
+        if not ok:
+            raise ValueError("Expected an embedded static GLB 2.0 triangle mesh")
+
+    require(isinstance(model, str) and len(model) <= 4194304)
+    raw = base64.b64decode(model, validate=True)
+    require(
+        len(raw) >= 28 and struct.unpack_from("<4sII", raw) == (b"glTF", 2, len(raw))
+    )
+    size, tag = struct.unpack_from("<I4s", raw, 12)
+    require(tag == b"JSON" and size <= 262144 and size + 28 <= len(raw))
+    doc = json.loads(raw[20 : 20 + size])
+    n, tag = struct.unpack_from("<I4s", raw, 20 + size)
+    require(tag == b"BIN\0" and size + n + 28 == len(raw))
+    require(len(doc["buffers"]) == 1 and "uri" not in doc["buffers"][0])
+    length = doc["buffers"][0]["byteLength"]
+    require(0 < length <= n)
+
+    def accessor(idx, position):
+        require(isinstance(idx, int) and idx >= 0)
+        acc = doc["accessors"][idx]
+        require(acc["bufferView"] >= 0)
+        view = doc["bufferViews"][acc["bufferView"]]
+        require(view["buffer"] == 0 and "sparse" not in acc)
+        count = acc["count"]
+        require(0 < count <= 6144)
+        if position:
+            require(acc["componentType"] == 5126 and acc["type"] == "VEC3")
+            dt = np.dtype("<f4")
+            cols = 3
+        else:
+            require(acc["type"] == "SCALAR")
+            dt = np.dtype({5121: "u1", 5123: "<u2", 5125: "<u4"}[acc["componentType"]])
+            cols = 1
+        stride = view.get("byteStride", dt.itemsize * cols)
+        start = view.get("byteOffset", 0)
+        offset = acc.get("byteOffset", 0)
+        require(start >= 0 and offset >= 0 and dt.itemsize * cols <= stride <= 252)
+        require(
+            offset + (count - 1) * stride + cols * dt.itemsize
+            <= view["byteLength"]
+            <= length - start
+        )
+        return np.ndarray(
+            (count, cols), dt, raw, 28 + size + start + offset, (stride, dt.itemsize)
+        )
+
+    p = doc["meshes"][0]["primitives"][0]
+    require(p.get("mode", 4) == 4)
+    verts = accessor(p["attributes"]["POSITION"], True).astype(float)
+    indices = (
+        accessor(p["indices"], False).ravel()
+        if "indices" in p
+        else np.arange(len(verts))
+    )
+    require(len(indices) % 3 == 0 and indices.max() < len(verts))
+    span = np.ptp(verts, axis=0).max()
+    require(np.isfinite(verts).all() and span > 0)
+    verts = (verts - verts.min(0)) * 1.75 / span
+    verts[:, [0, 2]] -= verts[:, [0, 2]].max(0) / 2
+    verts += (-1.9, 0, 2.5)
+    return verts, indices.reshape(-1, 3)
+
+
+def draw_mesh(im, proj, model):
+    verts, faces = mesh(model)
+    h, w = im.shape[:2]
+    pix = np.array([proj(*v) for v in verts])
+    zbuf = np.zeros((h, w), np.float32)
+    budget = 12_000_000
+    for face in faces:
+        points = pix[face]
+        x0, y0 = np.maximum(points[:, :2].min(0).astype(int), 0)
+        x1, y1 = np.minimum(points[:, :2].max(0).astype(int) + 1, [w, h])
+        if x0 >= x1 or y0 >= y1:
+            continue
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = points
+        det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if not det:
+            continue
+        budget -= (x1 - x0) * (y1 - y0)
+        if budget < 0:
+            raise ValueError("GLB triangle overdraw exceeds stage budget")
+        y, x = np.ogrid[y0:y1, x0:x1]
+        A = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / det
+        B = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / det
+        C = 1 - A - B
+        z = A * az + B * bz + C * cz
+        old = zbuf[y0:y1, x0:x1]
+        visible = (A >= 0) & (B >= 0) & (C >= 0) & (z > old)
+        old[visible] = z[visible]
+        a, b, c = verts[face]
+        normal = np.cross(b - a, c - a)
+        light = abs(normal @ [-0.6, 0.8, 0]) / max(1e-8, np.linalg.norm(normal))
+        im[y0:y1, x0:x1][visible] = np.array([80, 81, 100]) + light * np.array(
+            [160, 118, 61]
+        )
