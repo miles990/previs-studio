@@ -13,6 +13,10 @@
     },
     "project": { "$ref": "#/$defs/projectMeta" },
     "output": { "$ref": "#/$defs/output" },
+    "assets": {
+      "type": "object", "additionalProperties": false,
+      "properties": {"visor": {"$ref": "#/$defs/hexColor"}}
+    },
     "scene": { "$ref": "#/$defs/scene" },
     "shots": {
       "type": "array",
@@ -165,6 +169,17 @@
           "description": "Filename-safe shot identifier. No slashes, '..', or absolute paths."
         },
         "title": { "type": "string" },
+        "stage": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "action": {"enum": ["walk", "look", "repair", "hold"]},
+            "cut": {"enum": ["warm", "lonely", "tense"]},
+            "pause": {"type": "number", "minimum": 0, "maximum": 3},
+            "lens": {"type": "number", "minimum": 24, "maximum": 85},
+            "yaw": {"type": "number", "minimum": -30, "maximum": 30},
+            "x": {"type": "number", "minimum": -0.1, "maximum": 0.2}
+          }
+        },
         "duration": { "type": "number", "exclusiveMinimum": 0, "maximum": 120 },
         "prompt": { "type": "string" },
         "camera": { "$ref": "#/$defs/camera" },
@@ -223,6 +238,7 @@
           "type": "string",
           "pattern": "^(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
         },
+        "track": {"type": "boolean"},
         "enabled": { "type": "boolean", "default": true }
       },
       "allOf": [

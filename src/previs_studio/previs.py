@@ -331,17 +331,7 @@ def _format_tc(seconds: float, fps: float) -> str:
     return f"{hh:02d}:{mm:02d}:{ss:02d}:{frames:02d}"
 
 
-def render_frame(
-    project: dict[str, Any],
-    shot: dict[str, Any],
-    t: float,
-    *,
-    global_time: float,
-    hud: bool,
-) -> Image.Image:
-    width = int(project["output"]["width"])
-    height = int(project["output"]["height"])
-    fps = float(project["output"]["fps"])
+def _draft(project, shot, t, width, height):
     palette = _palette(project, shot)
     lighting = _lighting(project, shot)
     camera = camera_pose(shot, t)
@@ -386,6 +376,26 @@ def render_frame(
         image_rgba = Image.alpha_composite(image_rgba, layer)
 
     image = image_rgba.convert("RGB")
+
+    return image
+
+
+def render_frame(
+    project: dict[str, Any],
+    shot: dict[str, Any],
+    t: float,
+    *,
+    global_time: float,
+    hud: bool,
+) -> Image.Image:
+    width = int(project["output"]["width"])
+    height = int(project["output"]["height"])
+    fps = float(project["output"]["fps"])
+    if "stage" in shot:
+        from .stage import render
+        image = render(project, shot, t)
+    else:
+        image = _draft(project, shot, t, width, height)
 
     if hud:
         hud_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -502,6 +512,9 @@ def render_previs(
         full = work / "full.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i",
                         str(playlist), "-c", "copy", "-movflags", "+faststart", str(full)], check=True)
+        if any("stage" in shot for shot in project["shots"]):
+            from .sound import mux
+            mux(project, full)
         full.replace(mp4_path)
 
     keyframes = []
