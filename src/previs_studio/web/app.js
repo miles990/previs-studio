@@ -225,7 +225,7 @@ async function paint() {
       const draft = structuredClone(project);
       if (canvases.length === 3) draft.shots[index].stage.cut = cuts[i];
       return createImageBitmap(
-        await request("frame", { project: draft, index, t }),
+        await request("frame", { project: draft, index, t, repair }),
       );
     }),
   );
@@ -296,6 +296,13 @@ $("duplicate").onclick = () =>
     frame = offset(index);
   });
 const objects = () => [...(shot().actors || []), ...(shot().props || [])];
+function syncContact(s) {
+  if (!s.stage || (s.stage.action ?? "repair") !== "repair") return;
+  for (const b of s.beats || [])
+    if (b.label.toLowerCase() === "contact")
+      b.t =
+        s.duration * 0.45 + Math.min(s.duration * 0.25, s.stage.pause ?? 0.5);
+}
 function inspector() {
   const el = $("inspector"),
     s = shot();
@@ -333,21 +340,50 @@ function inspector() {
   if (repair) return repairPanel(el, field);
   element(el, "h2", "Shot");
   field("Title", s.title || s.id, (v) => (s.title = v));
-  number("Length · s", s.duration, (v) => (s.duration = v), 0.01, 120);
+  number(
+    "Length · s",
+    s.duration,
+    (v) => {
+      const ratio = v / s.duration;
+      for (const item of [s, ...(s.actors || []), ...(s.props || [])])
+        for (const point of [...(item.beats || []), ...(item.keyframes || [])])
+          point.t *= ratio;
+      s.duration = v;
+      syncContact(s);
+    },
+    0.01,
+    120,
+  );
   if (s.stage) {
     const a = s.stage;
     element(el, "h2", "Camera");
     field("Cut", a.cut || "warm", (v) => (a.cut = v), cuts);
     number("Lens · mm", a.lens ?? 50, (v) => (a.lens = v), 24, 85, 1);
     number("Yaw · °", a.yaw ?? 0, (v) => (a.yaw = v), -30, 30);
+    field("Focus blur", a.focus ?? 0, (v) => (a.focus = v), {
+      type: "range",
+      min: 0,
+      max: 1,
+      step: 0.01,
+    });
     element(el, "h2", "Performance");
-    field("Action", a.action || "hold", (v) => (a.action = v), [
+    field("Action", a.action || "repair", (v) => (a.action = v), [
       "walk",
       "look",
       "repair",
       "hold",
     ]);
-    number("Pause · s", a.pause ?? 0.5, (v) => (a.pause = v), 0, 3);
+    if ((a.action ?? "repair") === "repair")
+      number(
+        "Pause · s",
+        a.pause ?? 0.5,
+        (v) => {
+          a.pause = v;
+          syncContact(s);
+        },
+        0,
+        3,
+      );
     number("Position", a.x ?? 0, (v) => (a.x = v), -0.1, 0.2);
     field(
       "Visor · all shots",
@@ -360,6 +396,30 @@ function inspector() {
       "p",
       "Drag horizontally to place the robot. Drag vertically to change yaw.",
     );
+    element(el, "h2", "GLB prop · all shots");
+    const file = element(el, "input", "", {
+      type: "file",
+      accept: ".glb,.vrm",
+    });
+    file.style.width = "100%";
+    file.onchange = () => {
+      const model = file.files[0];
+      if (!model) return;
+      if (model.size > 3145728) return status("Model exceeds 3 MiB", true);
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const draft = structuredClone(project),
+          rev = revision;
+        (draft.assets ??= {}).model = reader.result.split(",")[1];
+        await request("frame", { project: draft, index, t: 0 });
+        if (revision === rev) commit(() => (project = draft));
+      };
+      reader.readAsDataURL(model);
+    };
+    if (project.assets?.model)
+      button(el, "Remove prop", () =>
+        commit(() => delete project.assets.model),
+      );
   } else {
     element(el, "h2", "Camera");
     field(
@@ -515,7 +575,7 @@ function repairPanel(el, field) {
   element(
     el,
     "p",
-    "Drag a rectangle on the previs guide. Match external framing before applying. Run Post in Export to inspect the result.",
+    "Drag a rectangle on the source. Run Post in Export to inspect the result.",
   );
   if (roi) {
     element(
@@ -728,6 +788,24 @@ $("export").onclick = async () => {
               "p",
               "Visual review required · automated checks " + result.self_check,
             );
+            if (result.content_warnings?.length)
+              element(
+                el,
+                "p",
+                "Review edits · " + result.content_warnings.join(", "),
+              );
+            for (const shot of result.shots || [])
+              if (shot.comparison) {
+                const img = element(el, "img", "", {
+                  src:
+                    "/media/post_keyframes/" +
+                    encodeURIComponent(shot.id) +
+                    ".compare.png?t=" +
+                    Date.now(),
+                  alt: shot.id + " comparison",
+                });
+                img.style.width = "100%";
+              }
             for (const op of result.ops)
               element(
                 el,
@@ -749,17 +827,19 @@ $("export").onclick = async () => {
     });
   }
   const data = await request("status");
-  for (const row of data.costs?.providers || [])
-    element(
-      el,
-      "p",
-      row.name +
-        " · " +
-        row.billed_seconds +
-        "s · $" +
-        row.estimated_usd +
-        " (on disk)",
-    );
+  function appendCell(tr, value) {
+    element(tr, "td", String(value));
+  }
+  const table = element(el, "table", "");
+  for (const row of data.costs?.providers || []) {
+    const tr = element(table, "tr", "");
+    for (const val of [
+      row.name,
+      row.billed_seconds + " s",
+      "$" + row.estimated_usd + " (on disk)",
+    ])
+      appendCell(tr, val);
+  }
   for (const key of ["previs", "post"])
     if (data[key + "_mp4"])
       button(el, "Review last " + key + " on disk", () => watch(el, key));
@@ -778,3 +858,29 @@ async function init() {
   );
 }
 init();
+
+$("versions").onclick = async () => {
+  const el = dialog("Saved versions");
+  const { versions } = await request("history");
+  element(
+    el,
+    "p",
+    versions.length
+      ? "Restore to the draft, then Save to keep it."
+      : "No earlier versions.",
+  );
+  for (const version of versions)
+    button(el, version.id, async () => {
+      const { project: restored } = await request("parse", {
+        yaml: version.yaml,
+      });
+      commit(() => {
+        project = restored;
+        index = frame = 0;
+        pendingDemo = false;
+      });
+      yaml = version.yaml;
+      updateState();
+      $("sheet").close();
+    });
+};
