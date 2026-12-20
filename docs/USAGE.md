@@ -1,5 +1,7 @@
 # Usage
 
+Run `previs-home` for the local [film library](HOME.md). For CLI story creation try `previs-studio init ./fox --story "月球上的狐狸" --engine rules`. See [production handoff](PIPELINE.md).
+
 ## CLI
 
 All commands accept `--json`. Success looks like `{"ok": true, "command": "...", "result": {...}}`. Failure is an RFC 9457 object (see [AGENT_MCP.md](AGENT_MCP.md)).
@@ -54,7 +56,7 @@ previs-studio manifest --json
 ### serve
 
 ```bash
-previs-studio serve --project project.yaml --host 127.0.0.1 --port 8765
+previs-studio serve --project project.yaml --host 127.0.0.1 --port 18949
 ```
 
 ## Web UI

@@ -1,8 +1,10 @@
-# Previs Studio 0.2 · architecture
+# Previs Studio 0.3 · architecture
 
-## One project, two visual paths
+See [the library and production pipeline](PIPELINE.md) for the application layers, timing policies and handoff.
 
-The v1.0 schema is additive. Existing actor and prop lists use the original Pillow storyboard path. A shot with `stage` uses the perspective set in [STAGE](STAGE.md). Each shot selects exactly one path. Both return RGB images through `render_frame`. The optional HUD is composited last. The browser calls this function on draft data, so the camera math, posing and lighting used to decide a cut also produce the encoded film. A JPEG preview can differ in compression and timing from H.264.
+## One project, three visual paths
+
+The v1.0 schema is additive. Existing actor and prop lists use the original Pillow storyboard path. A shot with `stage` uses the perspective set in [STAGE](STAGE.md). A story shot uses illustrated layers or a photo camera. All paths return RGB images through `render_frame`. The optional HUD is composited last. The browser calls this function on draft data, so the camera math, posing and lighting used to decide a cut also produce the encoded film. A JPEG preview can differ in compression and timing from H.264.
 
 We chose one local Python renderer to keep headless use and interactive preview aligned. The stage has a fixed articulated character and set. It uses perspective projection, a two-link arm solver, shared shot events and a depth-buffered prop layer. There is no Blender dependency or general character importer. For a new set, provide the same time-to-RGB contract, add its authored fields to the schema, include its dependencies in the render key and verify both paths at identical times.
 

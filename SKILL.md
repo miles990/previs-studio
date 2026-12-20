@@ -5,6 +5,8 @@ description: Drive local-first previs, production packs, and frame-level post-pr
 
 # previs-studio
 
+For interactive use start `previs-home` and use its printed loopback URL. See docs/PIPELINE.md for shot pacing, production handoff and review. Do not assume a fixed port or send media to providers.
+
 Local-first tool for AI video creators. One diffable `project.yaml` (`schema_version: "1.0"`) is the source of truth for humans and agents.
 
 Never call paid video APIs from this skill. Previs, pack cost tables, and post ops are local and free. Spending on a vendor is a separate, explicit user decision.

@@ -1,4 +1,12 @@
-# previs-studio
+# Previs Studio 0.3
+
+先把鏡頭拍成能播放、能修改的動態預演。雙擊本機建好的 **Previs Studio.app**，按「試拍 15 秒衛星接力」，或輸入故事選「共同執導」。原始碼安裝後可執行 `previs-home`。請使用啟動時自動開啟的網址。
+
+[觀看 Orbital Echo · 15 秒](examples/orbital-echo/preview/previs.mp4) · [Mac 組裝](docs/MAC.md) · [入門](docs/HOME.md) · [製作流程與原理](docs/PIPELINE.md) · [審片](docs/CONFORM.md) · [驗收](docs/ACCEPTANCE-03.md)
+
+![前往天線、辨認故障、接通信號、陣列亮起](examples/orbital-echo/preview/shots.jpg)
+
+## Single-project Director
 
 Direct a scene locally, compare takes and repair footage from **one diffable `project.yaml`**.
 
@@ -11,10 +19,10 @@ With Python 3.11+, FFmpeg and ffprobe installed, run from this checkout inside a
 ```sh
 pip install -e .
 previs-studio init ./first-cut --relay
-previs-studio serve --project ./first-cut/project.yaml
+previs-studio serve --port 18949 --project ./first-cut/project.yaml
 ```
 
-Open [Director](http://127.0.0.1:8765), choose **S03 → Contact → Compare cuts**. Adopt a cut, enter `pause 1s, 45mm` and preview. Uncheck the lens change to keep your framing. **Export** saves the project and renders the full movie with sound. Use **History** to revisit a saved version.
+Open the printed Director URL, choose **S03 → Contact → Compare cuts**. Adopt a cut, enter `pause 1s, 45mm` and preview. Uncheck the lens change to keep your framing. **Export** saves the project and renders the full movie with sound. Use **History** to revisit a saved version.
 
 ![Three synchronized frames](examples/relay/preview/three.png)
 
@@ -56,10 +64,10 @@ cd my-film
 previs-studio validate --json
 previs-studio previs
 previs-studio pack
-previs-studio serve
+previs-studio serve --port 18949
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Use Direction to change the shot. Open Export to render, package or run post. YAML remains available for advanced edits.
+Open the printed URL. Use Direction to change the shot. Open Export to render, package or run post. YAML remains available for advanced edits.
 
 ### Humans (example)
 
@@ -67,7 +75,7 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Use Direction to change the
 previs-studio previs examples/satellite-robot/project.yaml
 previs-studio pack examples/satellite-robot/project.yaml
 previs-studio post examples/satellite-robot/project.yaml
-previs-studio serve --project examples/satellite-robot/project.yaml
+previs-studio serve --port 18949 --project examples/satellite-robot/project.yaml
 ```
 
 ### AI agents (MCP + skill)
@@ -108,7 +116,7 @@ Historical 0.1 stills and MP4s from the example live in [`examples/satellite-rob
 | --- | --- | --- |
 | CLI | `previs-studio` | `init` `validate` `previs` `pack` `post` `serve` `manifest` · `--json` · RFC 9457 errors |
 | MCP | `previs-studio-mcp` | stdio tools for agents |
-| Web UI | `previs-studio serve` | Director monitor, shot timeline, comparisons, repair regions, estimates, YAML |
+| Web UI | `previs-studio serve --port 18949` | Director monitor, shot timeline, comparisons, repair regions, estimates, YAML |
 | Library | `import previs_studio` | Same engines the CLI calls |
 
 ## Documentation

@@ -1,5 +1,7 @@
 # Agents, MCP, and the interop contract
 
+For `init_project`, supply a fresh directory, story text in `story` and `engine` set to `rules`, `auto` or `local`. See [planning constraints](PIPELINE.md). Desktop library endpoints are separate from MCP.
+
 `previs-studio` is meant to be driven by people *and* coding agents. Both sides share `project.yaml`, `--json` / MCP structured results, and RFC 9457 errors.
 
 ## Install the skill

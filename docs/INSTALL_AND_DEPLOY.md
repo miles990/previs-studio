@@ -1,5 +1,7 @@
 # Install and deploy
 
+For the personal Mac app see [build and launch](MAC.md). Use `previs-home` after Python installation for an automatically assigned port. The fixed-port examples below are separate single-project deployments. Check port availability first.
+
 `previs-studio` runs on the creator's machine. Python 3.11+ and `ffmpeg`/`ffprobe` on `PATH` are required.
 
 ## Prerequisites
@@ -108,7 +110,7 @@ previs-studio manifest
 ## Docker
 
 ```bash
-docker build -t previs-studio:0.2.0 .
+docker build -t previs-studio:0.3.0 .
 docker compose up --build
 ```
 
@@ -117,7 +119,7 @@ Compose mounts `examples/satellite-robot` at `/work` and serves the UI on port 8
 One-off CLI inside the image:
 
 ```bash
-docker run --rm -v "$PWD/examples/satellite-robot:/work" -w /work previs-studio:0.2.0 \
+docker run --rm -v "$PWD/examples/satellite-robot:/work" -w /work previs-studio:0.3.0 \
   previs /work/project.yaml --json
 ```
 
@@ -138,7 +140,7 @@ Defaults bind to localhost only.
 previs-studio serve --host 0.0.0.0 --port 8765 --project ./project.yaml
 ```
 
-Open `http://<lan-ip>:8765` from another device. There is **no authentication** in v0.2. Use LAN bind only on trusted networks.
+Open `http://<lan-ip>:8765` from another device. There is **no authentication** in standalone serve. Use LAN bind only on trusted networks.
 
 ## Private Tailscale HTTPS
 

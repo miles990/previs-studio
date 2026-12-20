@@ -1,6 +1,8 @@
 # Director workspace
 
-Run `previs-studio serve --project path/to/project.yaml` on your own machine. Open the printed loopback address in a desktop browser. Keep the server private. To explore without replacing your film, start from a disposable copy.
+From the library, open a film and choose 專業工作室. For a returned take use the repair link. See [review and timing](CONFORM.md).
+
+Run `previs-studio serve --port 18949 --project path/to/project.yaml` on your own machine. Open the printed loopback address in a desktop browser. Keep the server private. To explore without replacing your film, start from a disposable copy.
 
 ## Direct a shot
 
@@ -23,7 +25,7 @@ Choose **Repair**. Use the previs or import a video with matching timing. An imp
 With a disposable server running and Playwright plus Chromium installed, run from the repository root
 
 ```sh
-python tools/director_smoke.py http://127.0.0.1:8765
+python tools/director_smoke.py http://127.0.0.1:18949
 ```
 
 Use `--chrome /path/to/chromium` to select an existing executable. The smoke test exercises the draft, compare, history arrows, command proposal, repair selection and export dialog. It avoids saving and rendering jobs.
@@ -39,7 +41,7 @@ Prefix a stage direction with `ai:` to interpret free text. Only the selected st
 The default adapter posts JSON to an existing OpenAI-compatible server at 127.0.0.1 on port 8800 using model main. Set PREVIS_LOCAL_PORT and PREVIS_LOCAL_MODEL in the launching environment to customize. No redirects, cloud fallback or automatic server setup. A model must support JSON object responses. Alternatively set PREVIS_LOCAL_CLI to the absolute path of a trusted local-only command that accepts `-m main --json -t 256 -s SYSTEM` and reads JSON from stdin. This overrides HTTP. Verify its routing before use. On the configured Mac mini use
 
 ```sh
-PREVIS_LOCAL_CLI="$(command -v llm)" previs-studio serve --project first-cut/project.yaml
+PREVIS_LOCAL_CLI="$(command -v llm)" previs-studio serve --port 18949 --project first-cut/project.yaml
 ```
 
 The model cannot supply file paths or executable commands. Only cut, lens, yaw and repair pause are accepted. Unknown or out-of-range fields reject the proposal. For predictable changes omit the prefix and use the local grammar. The MCP validate_project direction argument accepts the same prefix with the same launch environment.
