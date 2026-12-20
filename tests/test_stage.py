@@ -63,3 +63,13 @@ def test_prop_and_focus():
         mesh(encode())
     with pytest.raises(ValueError):
         mesh("x" * 4194305)
+
+
+def test_mix_crosses_block_without_moving_other_shots():
+    import base64
+    track = dict(start=0.9, gain=0.5, label="dialogue",
+                 pcm=base64.b64encode(np.full(RATE, 2000, dtype="<i2")).decode())
+    project = {"output":{"fps":24}, "shots":[{"duration":1.5,"audio":[track]}, {"duration":1}]}
+    signal = np.frombuffer(b"".join(score(project)), dtype="<i2")
+    assert not signal[:21600].any() and not signal[36000:].any()
+    assert np.all(signal[21600:36000] == 999)

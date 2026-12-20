@@ -4,6 +4,8 @@ from pathlib import Path
 import tempfile
 import subprocess
 import wave
+import base64
+from .errors import PrevisError
 
 import numpy as np
 from .stage import contact
@@ -20,6 +22,13 @@ def score(project):
         cursor += max(1, round(shot["duration"] * fps))
         n = round(cursor * RATE / fps) - start
         stage = shot.get("stage")
+        tracks = []
+        for item in shot.get("audio", []):
+            try:
+                pcm = np.frombuffer(base64.b64decode(item["pcm"], validate=True), dtype="<i2")
+            except ValueError as exc:
+                raise PrevisError("Invalid PCM", "Import audio again.", status=422) from exc
+            tracks.append((round(item["start"]*RATE), pcm, item["gain"]))
         for j in range(0, n, RATE):
             i = np.arange(j, min(j + RATE, n))
             t = i / RATE
@@ -60,11 +69,16 @@ def score(project):
                 if a == "hold":
                     y += 0.085 * np.sin(phase * 660) * np.exp(-2 * (t % 1.6))
                 y *= np.minimum(1, np.minimum(i, n - i - 1) / 960)
+            for onset, pcm, gain in tracks:
+                lo = max(j, onset)
+                hi = min(j+len(t), onset+len(pcm))
+                if hi > lo:
+                    y[lo-j:hi-j] += pcm[lo-onset:hi-onset] * (gain/32768)
             yield (np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()
 
 
 def mux(project, mp4_path):
-    if not any("stage" in s for s in project["shots"]):
+    if not any("stage" in s or s.get("audio") for s in project["shots"]):
         return
     dest = Path(mp4_path)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:

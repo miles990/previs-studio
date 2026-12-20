@@ -169,6 +169,19 @@
           "description": "Filename-safe shot identifier. No slashes, '..', or absolute paths."
         },
         "title": { "type": "string" },
+        "audio": {
+          "type":"array", "maxItems": 8,
+          "items": {
+            "type":"object", "additionalProperties":false,
+            "required":["label","start","gain","pcm"],
+            "properties":{
+              "label":{"type":"string"},
+              "start":{"type":"number","minimum":0,"maximum":120},
+              "gain":{"type":"number","minimum":0,"maximum":2},
+              "pcm":{"type":"string","maxLength":7680000,"minLength":4}
+            }
+          }
+        },
         "stage": {
           "type": "object", "additionalProperties": false,
           "properties": {

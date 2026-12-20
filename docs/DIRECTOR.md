@@ -27,3 +27,7 @@ python tools/director_smoke.py http://127.0.0.1:8765
 ```
 
 Use `--chrome /path/to/chromium` to select an existing executable. The smoke test exercises the draft, compare, history arrows, command proposal, repair selection and export dialog. It avoids saving and rendering jobs.
+
+## Dialogue and cues
+
+Use **Audio · shot mix** to add up to eight local files per shot. The browser decodes at 24 kHz, averages channels, trims to the shot length and embeds signed 16-bit little-endian mono PCM as base64 in `shots[].audio[].pcm`. Adjust Start in local seconds and linear Gain (0 to 2). The film mix adds overlapping samples, clips to full scale and stops each cue at the cut. Reduce gain if you hear distortion. Monitor audio on the full export. Isolated shot references are silent. The YAML, history and production ZIP include your recorded sound. Review these before sharing.

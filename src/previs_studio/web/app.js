@@ -462,6 +462,33 @@ function inspector() {
       );
     }
   }
+  element(el, "h2", "Audio · shot mix");
+  const audio = element(el, "input", "", {type: "file", accept: "audio/*"});
+  audio.style.width = "100%";
+  audio.onchange = async () => {
+    const rev = revision, file = audio.files[0];
+    if (!file) return;
+    const ctx = new OfflineAudioContext(1, 1, 24000);
+    const data = await ctx.decodeAudioData(await file.arrayBuffer());
+    const samples = new Int16Array(Math.min(data.length, Math.round(24000*s.duration)));
+    for (let i=0; i<data.numberOfChannels; i++) {
+      const channel = data.getChannelData(i);
+      for (let j=0; j<samples.length; j++)
+        samples[j] += clamp(channel[j], -1, 1)*32766/data.numberOfChannels;
+    }
+    let binary = "";
+    const bytes = new Uint8Array(samples.buffer);
+    for (let j=0; j<bytes.length; j+=8192)
+      binary += String.fromCharCode(...bytes.subarray(j, j+8192));
+    if (rev !== revision || s !== shot()) return status("Shot changed. Import again.", true);
+    commit(() => (s.audio ??= []).push({label:file.name, pcm:btoa(binary), gain:0.8, start:0}));
+  };
+  for (const track of s.audio || []) {
+    element(el, "p", track.label);
+    number("Start · s", track.start, v => track.start=v, 0, s.duration);
+    number("Gain", track.gain, v => track.gain=v, 0, 2);
+    button(el, "Remove audio", () => commit(() => s.audio.splice(s.audio.indexOf(track),1)));
+  }
   field(
     "Director HUD",
     project.output.director_hud === false ? "Off" : "On",

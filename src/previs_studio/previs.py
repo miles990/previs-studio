@@ -487,7 +487,8 @@ def render_previs(
             sid = shot["id"]
             dest = shot_paths[sid]
             count = shot_counts[sid] = _shot_frame_count(shot, fps)
-            key = project_render_fingerprint({**project, "shots": [shot]})
+            visual = {k: v for k, v in shot.items() if k != "audio"}
+            key = project_render_fingerprint({**project, "shots": [visual]})
             if use_hud:
                 key += f":{frame_count}"
             old = cache.get(sid, {})
@@ -512,7 +513,7 @@ def render_previs(
         full = work / "full.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-i",
                         str(playlist), "-c", "copy", "-movflags", "+faststart", str(full)], check=True)
-        if any("stage" in shot for shot in project["shots"]):
+        if any("stage" in shot or shot.get("audio") for shot in project["shots"]):
             from .sound import mux
             mux(project, full)
         full.replace(mp4_path)
