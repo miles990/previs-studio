@@ -58,6 +58,7 @@ def op_recolor_mask(
     target = op["target_hsv"]
     preserve_value = bool(op.get("preserve_value", True))
     max_area = float(op.get("max_area_ratio", 0.25))
+    protected = 0
     changed_total = 0
     pixel_total = 0
     out: list[np.ndarray] = []
@@ -72,6 +73,10 @@ def op_recolor_mask(
             mask = cv2.bitwise_and(mask, roi_mask)
         kernel = np.ones((3, 3), np.uint8)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+        for region in op.get("exclude", []):
+            selection = mask[_roi_slice(frame.shape, region)]
+            protected += int(np.count_nonzero(selection))
+            selection[:] = 0
         sel = mask > 0
         hsv_out = hsv.copy()
         hsv_out[..., 0][sel] = int(target[0])
@@ -92,6 +97,7 @@ def op_recolor_mask(
     report = {
         "id": op["id"],
         "type": "recolor_mask",
+        "protected_pixels": protected,
         "changed_pixel_ratio": round(ratio, 6),
         "max_area_ratio": max_area,
         "spill_warning": spill,
@@ -695,6 +701,7 @@ def _transform(frames, op, fps, report, duration=None):
                 if not detail["patched_pixel_ratio"]:
                     reasons.add("unchanged_patch")
             else:
+                detail["protected_pixels"] += report.get("protected_pixels", 0)
                 reasons.add("inspect_mask_edges")
                 if not detail["changed_pixel_ratio"]:
                     misses += 1
