@@ -1,0 +1,97 @@
+# Local repair and review
+
+Run `previs-studio post project.yaml`. The command reads the current project and writes
+`output/post.mp4`, individual films under `post_shots/`, PNGs under
+`post_keyframes/` and `post_report.json`. Keep original footage outside the
+output directory. A source of `previs` reuses the pack renderer's cache validation.
+An external take can be relative to the project file. Use trusted local inputs.
+
+## Repair a moving target
+
+Copy the take beside the project. Match your shot durations to the edit and
+use the ID of the affected shot. For a moving visor include a distinctive rim or
+nearby texture in the initial crop. Pick a colour interval that excludes it.
+
+```yaml
+post:
+  source: take.mp4
+  ops:
+    - id: amber
+      type: recolor_mask
+      shot: S01
+      roi: [0.15, 0.28, 0.12, 0.10]
+      track: true
+      hsv_low: [80, 80, 80]
+      hsv_high: [100, 255, 255]
+      target_hsv: [18, 200, 255]
+      preserve_value: true
+      max_area_ratio: 0.02
+```
+
+1. Inspect the resized first frame. ROI coordinates are fractions of the full
+   project canvas, ordered left, top, width, height, including letterbox bars.
+2. Compare the three panels of `post_keyframes/S01.compare.png` at full size.
+   Left is decoded input, middle is processed RGB and right is absolute
+   per-channel difference multiplied by four, saturated at 255. This PNG
+   samples one frame near the original shot midpoint, before lossy compression.
+   The report identifies it by zero-based local `sample_frame`.
+3. Play the exported movie and inspect the first frame, occlusions, reappearance,
+   edges, motion and cuts. To revert, set `enabled: false` on that operation
+   and run post again. Back up any output versions you want to keep first.
+
+## Algorithms and limits
+
+* Recolour uses OpenCV HSV (H 0–179, S/V 0–255), thresholding and a 3×3
+  morphological opening. Unselected pixels retain their exact decoded RGB.
+  A sum of channel deltas greater than 12 counts as visible change.
+  The spill gate uses each frame's fraction of the **whole frame**.
+* Text repair clips rendering to the ROI. With `inpaint: true`, a local
+  luminance outlier mask and Telea interpolation clear old lettering while
+  excluding a margin. Use a tight crop on a roughly uniform, front-facing
+  sign. With `inpaint: false`, the full crop receives the specified fill.
+  Text is scaled down to fit. Verify glyph support on the rendering host.
+  Optional Tesseract on PATH checks the first applied ASCII crop in single-line
+  mode. Missing or failed transcription is reported as unavailable.
+* `track: true` on recolour or text and `mode: template` on overlays use the
+  first crop as a fixed grayscale reference. Each frame is searched afresh
+  with normalized correlation, so a lost object can return. Low texture
+  (standard deviation below 4), scores below 0.65 and close competing peaks
+  (gap below 0.05 outside the peak neighborhood) suppress the edit.
+  Translation only. Scale, rotation, perspective, similar objects, occlusion
+  and lighting changes may defeat tracking or cause false matches.
+  For designed motion, keyframe overlay positions in local seconds.
+* Enabled operations run in listed order within each shot. An extension
+  emits a hold or animated crop after the current last frame. Later operations
+  also see those new frames. Omitted shot IDs target the last shot.
+
+## Reading the report
+
+`ok` means the pipeline executed. Legacy `self_check` covers mechanical
+checks such as spill, missing tracking, patch fit and change. A recolour with
+zero matches can still satisfy the spill gate. Always check `content_warnings`
+for no visible colour change, skipped frames and OCR mismatch. Inspect each
+operation's `review_reasons`, `skipped_frames`, `zero_change_frames` and
+`ocr` where applicable. `visual_review: required` means a person should
+confirm the target, text, boundaries and timing. No semantic verifier runs.
+
+## Timing, memory and publication
+
+FFmpeg samples source timestamps at project FPS, scales to fit and pads
+to the canvas. Each nonfinal shot consumes its duration rounded to frames.
+The final shot takes the remaining footage. A shot with no frames fails.
+Check `source_frames` against `frames` and verify short or long final takes.
+Generators pass frames through one operation at a time into simultaneous shot
+and film H.264 encoders. Image working memory depends on resolution, active
+operators and codec buffers. Only summaries grow with shot count.
+
+When present, the first source audio stream is cut at source frame boundaries,
+converted to 48 kHz stereo PCM, padded with silence through extensions and
+assembled before AAC encoding. Silent input remains silent. Only one track
+is carried over. Check unusual stream start offsets and variable-rate takes
+by ear. Allow disk space for staged movies, PNGs and approximately 11.5 MB
+of PCM per minute plus the current audio segment. Staging finishes before
+file replacement. The manifest is published last. Publication across many
+files is not atomic. Avoid concurrent writers to the same output folder.
+
+Run `pytest -q tests/test_post.py tests/test_post_stream.py tests/test_review_regressions.py`
+to exercise decoded audio timing, interrupted input, masks, tracking and review sheets.
