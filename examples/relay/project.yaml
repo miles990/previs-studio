@@ -1,0 +1,32 @@
+schema_version: "1.0"
+project:
+  id: relay
+  title: Last Light
+  description: A lone courier restores a silent relay on a salt flat at sunset.
+output: {width: 960, height: 540, fps: 24, director_hud: false}
+assets: {visor: "#86FDFF"}
+shots:
+  - id: S01
+    title: Salt flats
+    duration: 6
+    prompt: A small ivory robot carrying a probe walks toward a silent relay at dusk.
+    stage: {action: walk}
+    beats: [{t: 0, label: Approach}, {t: 5, label: Arrive}]
+  - id: S02
+    title: No signal
+    duration: 3
+    prompt: The robot glances at the red indicator below the dish.
+    stage: {action: look}
+    beats: [{t: 1, label: Scan}]
+  - id: S03
+    title: The connection
+    duration: 6
+    prompt: The courier raises a conductor, hesitates, touches the socket and lights the dish.
+    stage: {action: repair, pause: 0.5}
+    beats: [{t: 0, label: Lift}, {t: 3.2, label: Contact}, {t: 5, label: Release}]
+  - id: S04
+    title: Across the valley
+    duration: 5
+    prompt: The courier looks up as the beacon pulses across the valley.
+    stage: {action: hold}
+    beats: [{t: 0, label: Reply}]
