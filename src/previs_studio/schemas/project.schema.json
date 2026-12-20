@@ -182,6 +182,180 @@
             }
           }
         },
+        "story": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hero",
+            "place",
+            "action",
+            "mood",
+            "subject",
+            "color",
+            "hero_name",
+            "caption"
+          ],
+          "properties": {
+            "hero": {
+              "enum": [
+                "fox",
+                "cat",
+                "dog",
+                "rabbit",
+                "bird",
+                "robot",
+                "person",
+                "whale",
+                "custom"
+              ]
+            },
+            "place": {
+              "enum": [
+                "moon",
+                "forest",
+                "sea",
+                "city",
+                "desert",
+                "snow"
+              ]
+            },
+            "action": {
+              "enum": [
+                "enter",
+                "search",
+                "discover",
+                "celebrate",
+                "rest"
+              ]
+            },
+            "mood": {
+              "enum": [
+                "warm",
+                "lonely",
+                "tense"
+              ]
+            },
+            "subject": {
+              "enum": [
+                "earth",
+                "star",
+                "sun",
+                "flower",
+                "lantern",
+                "heart"
+              ]
+            },
+            "color": {
+              "$ref": "#/$defs/hexColor"
+            },
+            "hero_name": {
+              "type": "string"
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "subtitles": {
+              "type": "boolean"
+            },
+            "zoom": {
+              "type": "number",
+              "minimum": 0.6,
+              "maximum": 1.6
+            },
+            "x": {
+              "type": "number",
+              "minimum": -0.3,
+              "maximum": 0.3
+            },
+            "motif": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "array",
+                "minItems": 6,
+                "maxItems": 6,
+                "prefixItems": [
+                  {
+                    "enum": [
+                      "oval",
+                      "box",
+                      "triangle"
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "$ref": "#/$defs/hexColor"
+                  }
+                ]
+              }
+            },
+            "scenery": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "array",
+                "minItems": 6,
+                "maxItems": 6,
+                "prefixItems": [
+                  {
+                    "enum": [
+                      "oval",
+                      "box",
+                      "triangle"
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  {
+                    "$ref": "#/$defs/hexColor"
+                  }
+                ]
+              }
+            },
+            "image": {
+              "type": "string",
+              "maxLength": 4000000
+            }
+          }
+        },
         "stage": {
           "type": "object", "additionalProperties": false,
           "properties": {

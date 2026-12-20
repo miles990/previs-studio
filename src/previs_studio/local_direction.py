@@ -51,13 +51,21 @@ def respect_locks(data, text):
 def interpret(stage, text):
     if stage is None:
         raise PrevisError("Select a stage shot", "AI direction requires a stage.", status=422)
+    data = local_json(SYSTEM, {"stage": stage, "request": text})
+    try:
+        return grammar(respect_locks(data, text), stage)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise PrevisError("Invalid direction", "Try a simpler request", status=422) from exc
+
+
+def local_json(system, payload, tokens=256):
     request = {
         "model": os.getenv("PREVIS_LOCAL_MODEL", "main"),
         "messages": [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": json.dumps({"stage": stage, "request": text}, ensure_ascii=False)}
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}
         ],
-        "temperature": 0, "max_tokens": 256,
+        "temperature": 0, "max_tokens": tokens,
         "response_format": {"type": "json_object"},
         "chat_template_kwargs": {"enable_thinking": False}
     }
@@ -67,10 +75,10 @@ def interpret(stage, text):
         if cli:
             if not os.path.isabs(cli):
                 raise ValueError("Use an absolute path to the trusted local CLI")
-            result = subprocess.run([cli, "-m", request["model"], "--json", "-t", "256", "-s", SYSTEM],
+            result = subprocess.run([cli, "-m", request["model"], "--json", "-t", str(tokens), "-s", system],
                                     input=request["messages"][1]["content"], text=True, capture_output=True,
-                                    timeout=70, check=True)
-            return grammar(respect_locks(json.loads(result.stdout), text), stage)
+                                    timeout=110, check=True)
+            return json.loads(result.stdout)
         conn = http.client.HTTPConnection("127.0.0.1", int(os.getenv("PREVIS_LOCAL_PORT", "8800")), timeout=60)
         conn.request("POST", "/v1/chat/completions", json.dumps(request).encode(),
                      {"Content-Type":"application/json"})
@@ -78,7 +86,7 @@ def interpret(stage, text):
         if response.status != 200:
             raise ValueError("Local inference failed")
         content = json.loads(response.read(65536))["choices"][0]["message"]["content"]
-        return grammar(respect_locks(json.loads(content), text), stage)
+        return json.loads(content)
     except (subprocess.SubprocessError, OSError, http.client.HTTPException, TypeError, KeyError, IndexError, ValueError, OverflowError) as exc:
         raise PrevisError("Local proposal unavailable",
                           "Check the local model and its response format, or remove ai: and use a shot command.",
